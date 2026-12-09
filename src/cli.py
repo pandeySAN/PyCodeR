@@ -1,214 +1,110 @@
 import sys
 import argparse
+import json
+import ast
 from pathlib import Path
-from typing import List, Dict
+from typing import List, Dict, Any
 import time
 
-from .parser.ast_parser import ASTParser
-from .parser.symbol_table import build_symbol_table
-from .cfg.cfg_builder import build_cfg
-from .analysis.dataflow import analyze_dataflow
-from .analysis.liveness import analyze_liveness
-from .analysis.reaching_defs import ReachingDefinitions
-from .analysis.cross_file import analyze_cross_file
-from .detectors.unused_vars import detect_unused_vars
-from .detectors.dead_code import detect_dead_code, InfiniteLoopDetector
-from .detectors.type_checker import check_types
-from .detectors.security import scan_security
-from .detectors.complexity import analyze_complexity
+from .core.engine import AnalysisEngine
+from .core.diagnostics import Diagnostic, Severity, escape_html
+from .core.rule_registry import build_default_registry
+from .fixes.auto_fixer import apply_auto_fixes
 from .fixes.suggestions import generate_suggestions
 from .reporters.console import report_console
 from .reporters.json_reporter import report_json
 from .reporters.html_reporter import report_html
+from .reporters.sarif_reporter import report_from_collections, write_sarif, generate_sarif
 from .cache import AnalysisCache
 
 
 class PyLintPro:
-    def __init__(self, filepath, use_cache=True, enabled_rules=None, disabled_rules=None):
+    """Wrapper around AnalysisEngine preserving the legacy CLI interface."""
+
+    def __init__(self, filepath, use_cache=True, enabled_rules=None, disabled_rules=None,
+                 cache_dir: str = ".pycoder-cache"):
         self.filepath = filepath
-        self.source_code = None
-        self.tree = None
-        self.symbol_table = None
-        self.cfg = None
-        self.all_issues = []
         self.use_cache = use_cache
-        self.cache = AnalysisCache() if use_cache else None
-        self.enabled_rules = enabled_rules or []
-        self.disabled_rules = disabled_rules or []
-        
+        self.cache_dir = cache_dir
+        self.all_issues: List[Dict[str, Any]] = []
+        self.engine = AnalysisEngine(use_cache=use_cache, cache_dir=cache_dir)
+
+        # Parse legacy rule specs into canonical rule ids.
+        enabled_ids = self.engine.parse_rule_spec(",".join(enabled_rules) if enabled_rules else None)
+        disabled_ids = self.engine.parse_rule_spec(",".join(disabled_rules) if disabled_rules else None)
+
+        # Apply enables/disables to the registry.
+        for rule_id in enabled_ids:
+            self.engine.enable(rule_id)
+        for rule_id in disabled_ids:
+            self.engine.disable(rule_id)
+
     def analyze(self):
-        # Try cache first
-        if self.cache and self.cache.is_cached(self.filepath):
-            cached_result = self.cache.get(self.filepath)
-            if cached_result:
-                self.all_issues = cached_result
-                return self.all_issues
-        
-        self.load_file()
-        self.parse()
-        self.build_symbol_table()
-        self.build_cfg()
-        self.run_detectors()
-        
-        # Cache results
-        if self.cache:
-            self.cache.set(self.filepath, self.all_issues)
-        
+        collection = self.engine.analyze_file(self.filepath)
+        self.all_issues = collection.to_dicts()
         return self.all_issues
-        
-    def load_file(self):
-        try:
-            with open(self.filepath, 'r', encoding='utf-8') as f:
-                self.source_code = f.read()
-        except UnicodeDecodeError:
-            # Fall back to latin-1 which can decode any byte sequence.
-            with open(self.filepath, 'r', encoding='latin-1') as f:
-                self.source_code = f.read()
-        except IOError as e:
-            print(f"Error reading file {self.filepath}: {e}")
-            sys.exit(1)
-            
-    def parse(self):
-        parser = ASTParser(self.source_code)
-        self.tree = parser.parse()
-        
-        if not self.tree:
-            print("Failed to parse file")
-            sys.exit(1)
-            
-    def build_symbol_table(self):
-        self.symbol_table = build_symbol_table(self.tree)
-        
-    def build_cfg(self):
-        self.cfg = build_cfg(self.tree)
-        
-    def run_detectors(self):
-        # Filter detectors based on enabled/disabled rules
-        if self._should_run_rule('unused_vars'):
-            unused = detect_unused_vars(self.symbol_table, self.cfg)
-            self.all_issues.extend(unused)
-        
-        if self._should_run_rule('dead_code'):
-            dead = detect_dead_code(self.cfg, self.tree)
-            self.all_issues.extend(dead)
-        
-        if self._should_run_rule('infinite_loop'):
-            infinite_loop = InfiniteLoopDetector(self.tree)
-            loops = infinite_loop.detect()
-            self.all_issues.extend(loops)
-        
-        if self._should_run_rule('type_check'):
-            type_issues = check_types(self.tree)
-            self.all_issues.extend(type_issues)
-        
-        if self._should_run_rule('security'):
-            security_issues = scan_security(self.tree, self.source_code)
-            self.all_issues.extend(security_issues)
-        
-        if self._should_run_rule('complexity'):
-            complexity_issues = analyze_complexity(self.tree)
-            self.all_issues.extend(complexity_issues)
-        
-        if self._should_run_rule('undefined_vars'):
-            reaching = ReachingDefinitions(self.cfg, self.tree)
-            reaching.analyze()
-            undefined = reaching.find_undefined_uses()
-            
-            # Definite-assignment analysis: catch variables used on some paths
-            # without being assigned on all paths (e.g. if flag: r = 1 / print(r)).
-            possibly_undefined = reaching.find_possibly_undefined_uses()
-            
-            # Merge both analyses, de-duplicating by (var, lineno).
-            seen = set()
-            for undef in undefined + possibly_undefined:
-                key = (undef['var'], undef.get('lineno', -1))
-                if key in seen:
-                    continue
-                seen.add(key)
-                self.all_issues.append({
-                    'type': 'undefined_variable',
-                    'lineno': undef.get('lineno', -1),
-                    'message': undef.get('message',
-                        f"Variable '{undef['var']}' may be used before definition"),
-                    'severity': undef.get('severity', 'error'),
-                })
-                
-    def _should_run_rule(self, rule_name: str) -> bool:
-        """Check if a rule should be executed based on config"""
-        if self.disabled_rules and rule_name in self.disabled_rules:
-            return False
-        if self.enabled_rules and rule_name not in self.enabled_rules:
-            return False
-        return True
+
+    @property
+    def cfg(self):
+        # Backward-compatible attribute; the engine builds CFG internally.
+        return None
 
 
 class ProjectAnalyzer:
-    """Analyzer for entire projects/directories"""
-    
-    def __init__(self, path: str, use_cache=True, enabled_rules=None, disabled_rules=None):
+    """Analyzer for entire projects/directories, backed by AnalysisEngine."""
+
+    def __init__(self, path: str, use_cache=True, enabled_rules=None, disabled_rules=None,
+                 cache_dir: str = ".pycoder-cache"):
         self.path = Path(path)
         self.use_cache = use_cache
-        self.enabled_rules = enabled_rules
-        self.disabled_rules = disabled_rules
-        
+        self.cache_dir = cache_dir
+        self.engine = AnalysisEngine(use_cache=use_cache, cache_dir=cache_dir)
+
+        enabled_ids = self.engine.parse_rule_spec(",".join(enabled_rules) if enabled_rules else None)
+        disabled_ids = self.engine.parse_rule_spec(",".join(disabled_rules) if disabled_rules else None)
+
+        for rule_id in enabled_ids:
+            self.engine.enable(rule_id)
+        for rule_id in disabled_ids:
+            self.engine.disable(rule_id)
+
     def find_python_files(self) -> List[str]:
         """Recursively find all Python files"""
         if self.path.is_file():
             return [str(self.path)]
-            
+
         files = []
         for pattern in ['**/*.py']:
-            files.extend([str(f) for f in self.path.glob(pattern) 
+            files.extend([str(f) for f in self.path.glob(pattern)
                          if not self._should_skip(f)])
         return files
-        
+
     def _should_skip(self, filepath: Path) -> bool:
         """Check if file should be skipped"""
         skip_patterns = [
-            '__pycache__', '.git', '.venv', 'venv', 
+            '__pycache__', '.git', '.venv', 'venv',
             'env', '.tox', 'build', 'dist', '.eggs'
         ]
         return any(pattern in str(filepath) for pattern in skip_patterns)
-        
+
     def analyze_all(self) -> Dict[str, List]:
         """Analyze all files in the project"""
         files = self.find_python_files()
-        
+
         if not files:
             print(f"No Python files found in {self.path}")
             return {}
-            
-        results = {}
-        
+
         print(f"Analyzing {len(files)} files...")
-        
-        for filepath in files:
-            analyzer = PyLintPro(filepath, self.use_cache, 
-                               self.enabled_rules, self.disabled_rules)
-            try:
-                issues = analyzer.analyze()
-                results[filepath] = issues
-            except Exception as e:
-                print(f"Error analyzing {filepath}: {e}")
-                results[filepath] = []
-                
-        # Run cross-file analysis if enabled
-        if self._should_run_rule('cross_file'):
-            cross_issues = analyze_cross_file(files)
-            for issue in cross_issues:
-                file = issue.pop('file')
-                if file in results:
-                    results[file].append(issue)
-                    
-        return results
-        
-    def _should_run_rule(self, rule_name: str) -> bool:
-        """Check if rule should run"""
-        if self.disabled_rules and rule_name in self.disabled_rules:
-            return False
-        if self.enabled_rules and rule_name not in self.enabled_rules:
-            return False
-        return True
+
+        results = self.engine.analyze_project(str(self.path))
+
+        # Convert DiagnosticCollections to legacy dict lists.
+        converted: Dict[str, List] = {}
+        for filepath, collection in results.items():
+            converted[filepath] = collection.to_dicts()
+
+        return converted
 
 
 def main():
@@ -236,7 +132,7 @@ Examples:
     
     parser.add_argument('path', nargs='?', help='Python file or directory to analyze')
     parser.add_argument('--format', '-f', 
-                       choices=['console', 'json', 'html'],
+                       choices=['console', 'json', 'html', 'sarif'],
                        default='console',
                        help='Output format (default: console)')
     parser.add_argument('--output', '-o', 
@@ -253,19 +149,35 @@ Examples:
                        help='Comma-separated list of rules to disable')
     parser.add_argument('--fix',
                        action='store_true',
-                       help='Attempt to auto-fix issues (experimental)')
+                       help='Attempt to auto-fix issues')
+    parser.add_argument('--dry-run',
+                       action='store_true',
+                       help='Preview fixes without applying them (use with --fix)')
     parser.add_argument('--benchmark',
                        action='store_true',
                        help='Show performance metrics')
     parser.add_argument('--clear-cache',
                        action='store_true',
                        help='Clear analysis cache and exit')
+    parser.add_argument('--cache-stats',
+                       action='store_true',
+                       help='Show cache statistics and exit')
+    parser.add_argument('--cache-dir',
+                       default='.pycoder-cache',
+                       help='Cache directory (default: .pycoder-cache)')
     
     args = parser.parse_args()
     
+    # Handle cache stats
+    if args.cache_stats:
+        from .cache import cache_stats
+        stats = cache_stats(args.cache_dir)
+        print(json.dumps(stats, indent=2))
+        sys.exit(0)
+
     # Handle cache clearing
     if args.clear_cache:
-        cache = AnalysisCache()
+        cache = AnalysisCache(cache_dir=args.cache_dir)
         cache.clear()
         print("Cache cleared successfully")
         sys.exit(0)
@@ -288,20 +200,31 @@ Examples:
     
     # Determine if analyzing file or directory
     if path.is_file():
-        analyzer = PyLintPro(str(path), use_cache, enabled_rules, disabled_rules)
+        analyzer = PyLintPro(str(path), use_cache, enabled_rules, disabled_rules,
+                             cache_dir=args.cache_dir)
         issues = analyzer.analyze()
         all_results = {str(path): issues}
         
-        if args.cfg_dot and analyzer.cfg:
-            dot_output = analyzer.cfg.to_dot()
-            dot_file = str(path).replace('.py', '.dot')
-            with open(dot_file, 'w') as f:
-                f.write(dot_output)
-            print(f"CFG saved to {dot_file}")
+        if args.cfg_dot:
+            try:
+                from ..cfg.cfg_builder import build_cfg
+                from ..parser.ast_parser import ASTParser
+                with open(path, 'r') as f:
+                    source = f.read()
+                tree = ASTParser(source).parse()
+                if tree:
+                    cfg = build_cfg(tree)
+                    dot_file = str(path).replace('.py', '.dot')
+                    with open(dot_file, 'w') as f:
+                        f.write(cfg.to_dot())
+                    print(f"CFG saved to {dot_file}")
+            except Exception as e:
+                print(f"Could not generate CFG: {e}")
     else:
         # Directory analysis
         project_analyzer = ProjectAnalyzer(str(path), use_cache, 
-                                          enabled_rules, disabled_rules)
+                                          enabled_rules, disabled_rules,
+                                          cache_dir=args.cache_dir)
         all_results = project_analyzer.analyze_all()
     
     elapsed_time = time.time() - start_time
@@ -317,13 +240,43 @@ Examples:
         output_file = args.output or 'pylint-pro-report.html'
         _report_html_multi(all_results, output_file)
         print(f"HTML report saved to {output_file}")
+    elif args.format == 'sarif':
+        # Re-run analysis through the engine to get DiagnosticCollections.
+        engine = AnalysisEngine(use_cache=use_cache)
+        if path.is_file():
+            collection = engine.analyze_file(str(path))
+            collections_by_file = {str(path): collection}
+        else:
+            collections_by_file = engine.analyze_project(str(path))
+        output_file = args.output or 'pylint-pro-report.sarif'
+        report_from_collections(collections_by_file, output_file)
+        print(f"SARIF report saved to {output_file}")
     
+    # Handle --fix / --dry-run
+    if args.fix:
+        for filepath, issues in all_results.items():
+            try:
+                with open(filepath, 'r') as f:
+                    source = f.read()
+                tree = ast.parse(source)
+                result = apply_auto_fixes(tree, source, issues, dry_run=args.dry_run)
+                if args.dry_run:
+                    print(f"\n=== Dry-run fixes for {filepath} ===")
+                    print(result.unified_diff(filename=filepath))
+                else:
+                    with open(filepath, 'w') as f:
+                        f.write(result.fixed_source)
+                    print(f"\nFixed {filepath}: {len(result.fixes)} fix(es) applied")
+            except Exception as e:
+                print(f"Error fixing {filepath}: {e}")
+        sys.exit(0)
+
     # Calculate exit code
     has_errors = any(
         any(i.get('severity') in ['critical', 'error'] for i in issues)
         for issues in all_results.values()
     )
-    
+
     exit_code = 1 if has_errors else 0
     sys.exit(exit_code)
 
@@ -395,19 +348,24 @@ def _report_json_multi(results: Dict[str, List], output_file: str):
 
 
 def _report_html_multi(results: Dict[str, List], output_file: str):
-    """Report results for multiple files to HTML"""
+    """Report results for multiple files to HTML (with XSS-safe escaping)."""
+    from ..core.diagnostics import escape_html
+
     total_issues = sum(len(issues) for issues in results.values())
     by_severity = {'critical': 0, 'error': 0, 'high': 0, 'warning': 0, 'info': 0}
-    
+
     for issues in results.values():
         for issue in issues:
             severity = issue.get('severity', 'info')
             by_severity[severity] = by_severity.get(severity, 0) + 1
-    
+
+    def esc(text: str) -> str:
+        return escape_html(text)
+
     html = f"""<!DOCTYPE html>
 <html>
 <head>
-    <title>PyLint Pro Report</title>
+    <title>PyCodeR Analysis Report</title>
     <style>
         body {{ font-family: Arial, sans-serif; margin: 20px; background: #f5f5f5; }}
         .summary {{ background: white; padding: 20px; border-radius: 8px; margin-bottom: 20px; }}
@@ -425,45 +383,48 @@ def _report_html_multi(results: Dict[str, List], output_file: str):
     </style>
 </head>
 <body>
-    <h1>PyLint Pro Analysis Report</h1>
+    <h1>PyCodeR Analysis Report</h1>
     
     <div class="summary">
         <h2>Summary</h2>
         <div class="stats">
-            <div class="stat-box"><strong>Files Analyzed:</strong> {len(results)}</div>
-            <div class="stat-box"><strong>Total Issues:</strong> {total_issues}</div>
-            <div class="stat-box"><strong>Critical:</strong> <span class="critical">{by_severity.get('critical', 0)}</span></div>
-            <div class="stat-box"><strong>Errors:</strong> <span class="error">{by_severity.get('error', 0)}</span></div>
-            <div class="stat-box"><strong>Warnings:</strong> <span class="warning">{by_severity.get('warning', 0)}</span></div>
+            <div class="stat-box"><strong>Files Analyzed:</strong> {esc(str(len(results)))}</div>
+            <div class="stat-box"><strong>Total Issues:</strong> {esc(str(total_issues))}</div>
+            <div class="stat-box"><strong>Critical:</strong> <span class="critical">{esc(str(by_severity.get('critical', 0)))}</span></div>
+            <div class="stat-box"><strong>Errors:</strong> <span class="error">{esc(str(by_severity.get('error', 0)))}</span></div>
+            <div class="stat-box"><strong>Warnings:</strong> <span class="warning">{esc(str(by_severity.get('warning', 0)))}</span></div>
         </div>
     </div>
 """
-    
+
     for filepath, issues in results.items():
         if not issues:
             continue
-            
+
         html += f"""
     <div class="file-section">
-        <h2>{filepath}</h2>
+        <h2>{esc(filepath)}</h2>
 """
         for issue in issues:
-            severity_class = issue.get('severity', 'info')
+            severity_class = esc(issue.get('severity', 'info'))
+            lineno = esc(str(issue.get('lineno', '?')))
+            message = esc(issue.get('message', 'No message'))
+            issue_type = esc(issue.get('type', 'unknown'))
             html += f"""
         <div class="issue">
-            <span class="{severity_class}">[{issue.get('severity', 'INFO').upper()}]</span>
-            Line {issue.get('lineno', '?')}: {issue.get('message', 'No message')}
-            <br><small>Type: {issue.get('type', 'unknown')}</small>
+            <span class="{severity_class}">[{severity_class.upper()}]</span>
+            Line {lineno}: {message}
+            <br><small>Type: {issue_type}</small>
         </div>
 """
         html += "    </div>\n"
-    
+
     html += """
 </body>
 </html>
 """
-    
-    with open(output_file, 'w') as f:
+
+    with open(output_file, 'w', encoding='utf-8') as f:
         f.write(html)
 
 
