@@ -1,0 +1,41 @@
+{
+  "schema_version": 2,
+  "filepath": "test_case_0.py",
+  "content_hash": "688a44363d8de65e5046e8b26bb19e72f2e905888f89743e5d87f0dd5420ad7a",
+  "mtime": 1796831716.481613,
+  "cached_at": 1796831716.483316,
+  "results": [
+    {
+      "rule_id": "PY002",
+      "type": "PY002",
+      "message": "Variable 'y' is assigned but never used",
+      "severity": "warning",
+      "category": "maintainability",
+      "lineno": 3,
+      "column": 0,
+      "file": "test_case_0.py",
+      "end_lineno": null,
+      "end_column": null,
+      "evidence": null,
+      "fix": null,
+      "tags": [],
+      "confidence": 1.0
+    },
+    {
+      "rule_id": "PY002",
+      "type": "PY002",
+      "message": "Variable 'z' is assigned but never used",
+      "severity": "warning",
+      "category": "maintainability",
+      "lineno": 4,
+      "column": 0,
+      "file": "test_case_0.py",
+      "end_lineno": null,
+      "end_column": null,
+      "evidence": null,
+      "fix": null,
+      "tags": [],
+      "confidence": 1.0
+    }
+  ]
+}

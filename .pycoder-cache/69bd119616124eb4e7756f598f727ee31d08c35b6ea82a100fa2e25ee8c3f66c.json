@@ -1,0 +1,41 @@
+{
+  "schema_version": 2,
+  "filepath": "test_case_2.py",
+  "content_hash": "69bd119616124eb4e7756f598f727ee31d08c35b6ea82a100fa2e25ee8c3f66c",
+  "mtime": 1796831716.4865437,
+  "cached_at": 1796831716.4876502,
+  "results": [
+    {
+      "rule_id": "PY001",
+      "type": "PY001",
+      "message": "",
+      "severity": "error",
+      "category": "correctness",
+      "lineno": 2,
+      "column": 0,
+      "file": "test_case_2.py",
+      "end_lineno": null,
+      "end_column": null,
+      "evidence": null,
+      "fix": null,
+      "tags": [],
+      "confidence": 1.0
+    },
+    {
+      "rule_id": "PY001",
+      "type": "PY001",
+      "message": "",
+      "severity": "error",
+      "category": "correctness",
+      "lineno": 3,
+      "column": 0,
+      "file": "test_case_2.py",
+      "end_lineno": null,
+      "end_column": null,
+      "evidence": null,
+      "fix": null,
+      "tags": [],
+      "confidence": 1.0
+    }
+  ]
+}

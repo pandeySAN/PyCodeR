@@ -57,7 +57,96 @@ def foo():
         
         dead = detect_dead_code(cfg, tree)
         self.assertGreater(len(dead), 0)
+
+    def test_flask_route_handler_not_dead(self):
+        code = '''
+from flask import Flask
+app = Flask(__name__)
+
+@app.route('/hello')
+def say_hello():
+    return 'Hello'
+
+@app.route('/goodbye')
+def say_goodbye():
+    return 'Goodbye'
+
+def helper():
+    return 42
+
+result = helper()
+'''
+        parser = ASTParser(code)
+        tree = parser.parse()
+        cfg = build_cfg(tree)
         
+        dead = detect_dead_code(cfg, tree)
+        # Flask route handlers are framework callbacks, not dead code.
+        self.assertEqual(len(dead), 0, dead)
+
+    def test_pytest_test_functions_not_dead(self):
+        code = '''
+import pytest
+
+def test_addition():
+    assert 1 + 1 == 2
+
+def test_subtraction():
+    assert 2 - 1 == 1
+
+@pytest.fixture
+def db_conn():
+    return 'connection'
+
+def real_func():
+    return 42
+'''
+        parser = ASTParser(code)
+        tree = parser.parse()
+        cfg = build_cfg(tree)
+        
+        dead = detect_dead_code(cfg, tree)
+        # pytest test functions and fixtures are framework callbacks.
+        self.assertEqual(len(dead), 0, dead)
+
+    def test_flask_blueprint_route_not_dead(self):
+        code = '''
+from flask import Blueprint
+bp = Blueprint('api', __name__)
+
+@bp.route('/users')
+def get_users():
+    return {'users': []}
+
+@bp.route('/users/<int:id>')
+def get_user(id):
+    return {'id': id}
+'''
+        parser = ASTParser(code)
+        tree = parser.parse()
+        cfg = build_cfg(tree)
+        
+        dead = detect_dead_code(cfg, tree)
+        self.assertEqual(len(dead), 0, dead)
+
+    def test_genuine_unreachable_still_flagged(self):
+        code = '''
+def foo():
+    return 1
+    print('unreachable after return')
+
+def bar():
+    x = 10
+    return x
+    y = 20
+'''
+        parser = ASTParser(code)
+        tree = parser.parse()
+        cfg = build_cfg(tree)
+        
+        dead = detect_dead_code(cfg, tree)
+        self.assertGreater(len(dead), 0, 'expected unreachable code to be flagged')
+
     def test_detect_infinite_loop(self):
         code = """
 while True:

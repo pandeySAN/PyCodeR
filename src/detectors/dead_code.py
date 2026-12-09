@@ -1,13 +1,44 @@
 import ast
 
 
+# Decorator suffixes that mark a function as a framework entry point /
+# callback.  These functions are invoked at runtime by the framework rather
+# than by static calls within the module, so they should not be reported as
+# dead code.
+FRAMEWORK_ENTRY_DECORATORS = {
+    # Flask / Werkzeug route decorators.
+    'route', 'get', 'post', 'put', 'delete', 'patch', 'head', 'options',
+    'trace', 'before_request', 'after_request', 'errorhandler',
+    # pytest fixtures.
+    'fixture',
+    # Common Django view decorators.
+    'login_required', 'permission_required', 'require_GET', 'require_POST',
+    'require_safe', 'require_http_methods',
+}
+
+# Object names whose attributes indicate a framework entry decorator, e.g.
+# ``app.route(...)`` or ``bp.route(...)``.
+FRAMEWORK_ENTRY_OBJECTS = {
+    'app', 'bp', 'blueprint', 'router', 'route',
+    'pytest', 'app', 'api',
+}
+
+# Function name patterns that indicate framework-invoked callbacks.
+FRAMEWORK_ENTRY_NAME_PREFIXES = ('test_', 'test')
+FRAMEWORK_ENTRY_NAME_SUFFIXES = ('_test', '_case')
+
+
 class DeadCodeDetector:
     def __init__(self, cfg, tree=None):
         self.cfg = cfg
         self.tree = tree
         self.dead_blocks = []
         self.unreachable_code = []
-        
+        # Map function name -> ast.FunctionDef node, collected from the tree.
+        self._func_nodes: dict = {}
+        if tree is not None:
+            self._collect_function_nodes(tree)
+
     def detect(self):
         self.find_unreachable_blocks()
         if self.tree:
@@ -25,21 +56,97 @@ class DeadCodeDetector:
             deduped.append(issue)
         self.unreachable_code = deduped
         return self.unreachable_code
-        
+
+    # ------------------------------------------------------------------
+    # Framework entry point detection
+    # ------------------------------------------------------------------
+
+    def _collect_function_nodes(self, tree: ast.Module) -> None:
+        """Index all function definitions by name for entry-point checks."""
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                # Keep the first definition if a name is duplicated.
+                self._func_nodes.setdefault(node.name, node)
+
+    def _decorator_full_name(self, decorator: ast.AST) -> str:
+        """Resolve a decorator to a dotted name like ``app.route`` or ``pytest.fixture``."""
+        if isinstance(decorator, ast.Name):
+            return decorator.id
+        if isinstance(decorator, ast.Attribute):
+            parts: list = []
+            cur: ast.AST = decorator
+            while isinstance(cur, ast.Attribute):
+                parts.append(cur.attr)
+                cur = cur.value
+            if isinstance(cur, ast.Name):
+                parts.append(cur.id)
+                return '.'.join(reversed(parts))
+            return decorator.attr
+        if isinstance(decorator, ast.Call):
+            return self._decorator_full_name(decorator.func)
+        return ''
+
+    def _is_framework_entry_point(self, func_node: ast.FunctionDef) -> bool:
+        """Return True if ``func_node`` is invoked by a framework at runtime.
+
+        A function is treated as a framework entry point if:
+        * It carries a route/fixture/view decorator (e.g. ``@app.route``,
+          ``@pytest.fixture``), or
+        * Its name matches pytest/test conventions (``test_*``).
+        """
+        # Check decorators.
+        for decorator in func_node.decorator_list:
+            name = self._decorator_full_name(decorator)
+            if not name:
+                continue
+            # Direct decorator name match (e.g. @fixture, @route).
+            if name in FRAMEWORK_ENTRY_DECORATORS:
+                return True
+            # Dotted decorator like ``app.route`` or ``pytest.fixture``.
+            parts = name.split('.')
+            if len(parts) >= 2:
+                obj, method = parts[-2], parts[-1]
+                if obj in FRAMEWORK_ENTRY_OBJECTS and method in FRAMEWORK_ENTRY_DECORATORS:
+                    return True
+                if method in FRAMEWORK_ENTRY_DECORATORS:
+                    return True
+
+        # Check name patterns: pytest test functions and unittest-style tests.
+        fname = func_node.name
+        if fname.startswith('test_') or fname.startswith('test'):
+            return True
+        if fname.endswith('_test') or fname.endswith('_case'):
+            return True
+
+        return False
+
+    def _block_function_name(self, block) -> str:
+        """Extract the enclosing function name from a block name like ``foo_entry``."""
+        name = block.name or ''
+        if name.endswith('_entry'):
+            return name[:-len('_entry')]
+        if block.function:
+            return block.function
+        return ''
+
+    # ------------------------------------------------------------------
+    # Unreachable block detection
+    # ------------------------------------------------------------------
+
     def find_unreachable_blocks(self):
         reachable = set()
         worklist = [self.cfg.entry]
-        
+
         while worklist:
             block = worklist.pop()
             if block in reachable:
                 continue
             reachable.add(block)
-            
+
             for succ in block.successors:
                 if succ not in reachable:
                     worklist.append(succ)
-                    
+
         seen_names = set()
         for block in self.cfg.blocks:
             if block in reachable or block == self.cfg.exit:
@@ -55,7 +162,18 @@ class DeadCodeDetector:
             if block.name in seen_names:
                 continue
             seen_names.add(block.name)
-            
+
+            # Skip function entry blocks that are framework entry points.
+            # These functions are invoked dynamically by the framework
+            # (Flask routes, pytest tests, etc.) and are not statically
+            # called from within the module, so they legitimately appear
+            # unreachable to a purely static analysis.
+            func_name = self._block_function_name(block)
+            if func_name:
+                func_node = self._func_nodes.get(func_name)
+                if func_node is not None and self._is_framework_entry_point(func_node):
+                    continue
+
             lineno = getattr(block.statements[0], 'lineno', None) or 0
             self.dead_blocks.append(block)
             self.unreachable_code.append({
@@ -65,7 +183,7 @@ class DeadCodeDetector:
                 'message': f'Block {block.name} is unreachable',
                 'severity': 'warning'
             })
-                
+
     def find_code_after_terminator(self):
         visitor = DeadCodeVisitor()
         visitor.visit(self.tree)

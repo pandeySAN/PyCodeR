@@ -208,33 +208,115 @@ def _has_return_annotation(tree: ast.Module, func_name: str) -> bool:
 
 
 def _check_arg_counts(tree: ast.Module, result: Any) -> List[Dict[str, Any]]:
-    """Check function call argument counts against definitions."""
+    """Check function call argument counts against definitions.
+
+    Models default argument values, keyword arguments, ``*args`` and
+    ``**kwargs`` so that valid calls with optional parameters are not
+    flagged as mismatches.
+
+    A call is flagged only when it clearly cannot satisfy the callee's
+    required parameters:
+    * fewer positional arguments than required positionals (and not enough
+      keyword arguments to plausibly cover the gap), or
+    * more positional arguments than the function accepts with no ``*args``
+      to absorb them, or
+    * required keyword-only arguments missing with no ``**kwargs`` to absorb
+      them.
+    """
     issues: List[Dict[str, Any]] = []
 
-    # Build a map of function -> expected arg count.
-    expected: Dict[str, int] = {}
+    # Build a map of function -> signature summary.
+    signatures: Dict[str, Dict[str, Any]] = {}
     for node in ast.walk(tree):
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            expected[node.name] = len(node.args.args)
+            args = node.args
+            num_pos = len(args.args)
+            num_defaults = len(args.defaults)
+            # Defaults align to the right, so trailing args are optional.
+            min_required = max(0, num_pos - num_defaults)
+            has_vararg = args.vararg is not None
+            has_kwarg = args.kwarg is not None
+            num_kwonly = len(args.kwonlyargs)
+            num_kw_defaults = len(args.kw_defaults)
+            required_kwonly = max(0, num_kwonly - num_kw_defaults)
+            signatures[node.name] = {
+                "min_required": min_required,
+                "max_positional": float("inf") if has_vararg else num_pos,
+                "has_vararg": has_vararg,
+                "has_kwarg": has_kwarg,
+                "required_kwonly": required_kwonly,
+                "lineno": node.lineno,
+            }
 
     class CallVisitor(ast.NodeVisitor):
         def visit_Call(self, node):
             if isinstance(node.func, ast.Name):
                 name = node.func.id
-                if name in expected:
-                    exp = expected[name]
-                    act = len(node.args)
-                    if exp != act:
+                sig = signatures.get(name)
+                if sig is None:
+                    # External/unknown function: cannot check.
+                    self.generic_visit(node)
+                    return
+
+                num_positional = len(node.args)
+                num_keywords = sum(
+                    1 for kw in node.keywords if kw.arg is not None
+                )
+                has_kw_unpack = any(kw.arg is None for kw in node.keywords)
+
+                # Too few positional arguments. Keyword arguments may cover
+                # required positionals, so only flag when even counting all
+                # keywords we still fall short of required positionals.
+                if num_positional < sig["min_required"]:
+                    if num_positional + num_keywords < sig["min_required"]:
                         issues.append({
                             "rule_id": "PY006",
                             "type": "arg_count_mismatch",
                             "message": (
-                                f"Function '{name}' expects {exp} args, got {act}"
+                                f"Function '{name}' requires at least "
+                                f"{sig['min_required']} positional argument(s), "
+                                f"got {num_positional}"
                             ),
                             "severity": Severity.ERROR,
                             "category": "correctness",
                             "lineno": node.lineno,
                         })
+                # Too many positional arguments with no *args to absorb.
+                elif (
+                    not sig["has_vararg"]
+                    and num_positional > sig["max_positional"]
+                    and not has_kw_unpack
+                ):
+                    issues.append({
+                        "rule_id": "PY006",
+                        "type": "arg_count_mismatch",
+                        "message": (
+                            f"Function '{name}' accepts at most "
+                            f"{sig['max_positional']} positional argument(s), "
+                            f"got {num_positional}"
+                        ),
+                        "severity": Severity.ERROR,
+                        "category": "correctness",
+                        "lineno": node.lineno,
+                    })
+                # Missing required keyword-only arguments.
+                elif (
+                    sig["required_kwonly"] > 0
+                    and num_keywords < sig["required_kwonly"]
+                    and not has_kw_unpack
+                    and not sig["has_kwarg"]
+                ):
+                    issues.append({
+                        "rule_id": "PY006",
+                        "type": "arg_count_mismatch",
+                        "message": (
+                            f"Function '{name}' requires {sig['required_kwonly']} "
+                            f"keyword-only argument(s), got {num_keywords}"
+                        ),
+                        "severity": Severity.ERROR,
+                        "category": "correctness",
+                        "lineno": node.lineno,
+                    })
             self.generic_visit(node)
 
     CallVisitor().visit(tree)

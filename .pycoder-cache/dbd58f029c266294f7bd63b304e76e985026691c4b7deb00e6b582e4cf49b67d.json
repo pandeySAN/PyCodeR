@@ -1,0 +1,41 @@
+{
+  "schema_version": 2,
+  "filepath": "test_case_4.py",
+  "content_hash": "dbd58f029c266294f7bd63b304e76e985026691c4b7deb00e6b582e4cf49b67d",
+  "mtime": 1796831716.490082,
+  "cached_at": 1796831716.490999,
+  "results": [
+    {
+      "rule_id": "PY002",
+      "type": "PY002",
+      "message": "Variable 'x' is assigned but never used",
+      "severity": "warning",
+      "category": "maintainability",
+      "lineno": 3,
+      "column": 0,
+      "file": "test_case_4.py",
+      "end_lineno": null,
+      "end_column": null,
+      "evidence": null,
+      "fix": null,
+      "tags": [],
+      "confidence": 1.0
+    },
+    {
+      "rule_id": "PY007",
+      "type": "PY007",
+      "message": "Potential infinite loop without break",
+      "severity": "error",
+      "category": "correctness",
+      "lineno": 2,
+      "column": 0,
+      "file": "test_case_4.py",
+      "end_lineno": null,
+      "end_column": null,
+      "evidence": null,
+      "fix": null,
+      "tags": [],
+      "confidence": 1.0
+    }
+  ]
+}

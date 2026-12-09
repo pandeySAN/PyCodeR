@@ -1,5 +1,8 @@
 # PyLint Pro v2.0
 
+**PyCodeR** is the project and repository name; **PyLint Pro** is the analyzer's
+display name and CLI command (`pylint-pro`). Both refer to the same tool.
+
 A static code analyzer for Python that goes beyond traditional linters by combining AST parsing, control flow analysis, and dataflow analysis to catch logic errors, security issues, and code quality problems.
 
 ## Why PyLint Pro?
@@ -31,8 +34,8 @@ analyses, and its optional result cache. Its limitations are listed below.
 ## Installation
 
 ```bash
-git clone https://github.com/pylint-pro/pylint-pro
-cd pylint-pro
+git clone https://github.com/pandeySAN/PyCodeR
+cd PyCodeR
 pip install -e .
 ```
 
@@ -348,6 +351,23 @@ referenced by frameworks rather than by static source references.
 See `docs/evaluation.md` for full benchmark numbers, repo versions, per-category
 issue counts on real repos, and the list of known misses.
 
+### Evaluation versions
+
+Two evaluation samples are published:
+
+- **README sample (50 findings, 26% FP):** A stratified random sample reviewed
+  for the v2.0 release, reported above.
+- **`docs/evaluation.md` sample (116 findings, 57.8% FP):** A larger, more
+  detailed manual review covering all six detector categories, with per-item
+  reasoning recorded in `docs/evaluation_sample.md`.
+
+The difference in sample size and selection method accounts for the different
+false-positive rates. The 116-finding review is the more comprehensive and
+current assessment; the 50-finding sample is an earlier stratified snapshot.
+Both agree on the direction of the problem: argument-count mismatches, dead
+code, undefined variables, and unused symbols are the main sources of false
+positives, which v2.1 targets.
+
 
 ## Limitations & Known Issues
 
@@ -445,6 +465,10 @@ A: No. Python 3.8+ only.
 - [ ] More auto-fix capabilities
 - [ ] Integration with Language Server Protocol
 
+
+[![Architecture diagram of pandeysan/pycoder](https://gitdiagram.com/pandeysan/pycoder/diagram.png)](https://gitdiagram.com/pandeysan/pycoder?utm_source=readme&utm_medium=picture)
+
 ---
 
 **Built to demonstrate:** Compiler theory, static analysis, dataflow algorithms, and production software engineering practices.
+

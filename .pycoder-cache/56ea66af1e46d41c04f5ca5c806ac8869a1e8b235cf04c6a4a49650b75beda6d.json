@@ -1,0 +1,57 @@
+{
+  "schema_version": 2,
+  "filepath": "test_case_1.py",
+  "content_hash": "56ea66af1e46d41c04f5ca5c806ac8869a1e8b235cf04c6a4a49650b75beda6d",
+  "mtime": 1796831716.4846795,
+  "cached_at": 1796831716.485752,
+  "results": [
+    {
+      "rule_id": "PY002",
+      "type": "PY002",
+      "message": "Function 'foo' is defined but never called",
+      "severity": "warning",
+      "category": "maintainability",
+      "lineno": 2,
+      "column": 0,
+      "file": "test_case_1.py",
+      "end_lineno": null,
+      "end_column": null,
+      "evidence": null,
+      "fix": null,
+      "tags": [],
+      "confidence": 1.0
+    },
+    {
+      "rule_id": "PY002",
+      "type": "PY002",
+      "message": "Variable 'x' is assigned but never used",
+      "severity": "warning",
+      "category": "maintainability",
+      "lineno": 4,
+      "column": 0,
+      "file": "test_case_1.py",
+      "end_lineno": null,
+      "end_column": null,
+      "evidence": null,
+      "fix": null,
+      "tags": [],
+      "confidence": 1.0
+    },
+    {
+      "rule_id": "PY003",
+      "type": "PY003",
+      "message": "Block after_return is unreachable",
+      "severity": "warning",
+      "category": "correctness",
+      "lineno": 4,
+      "column": 0,
+      "file": "test_case_1.py",
+      "end_lineno": null,
+      "end_column": null,
+      "evidence": null,
+      "fix": null,
+      "tags": [],
+      "confidence": 1.0
+    }
+  ]
+}

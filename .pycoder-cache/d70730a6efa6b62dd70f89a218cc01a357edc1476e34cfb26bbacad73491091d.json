@@ -1,0 +1,41 @@
+{
+  "schema_version": 2,
+  "filepath": "test_case_3.py",
+  "content_hash": "d70730a6efa6b62dd70f89a218cc01a357edc1476e34cfb26bbacad73491091d",
+  "mtime": 1796831716.4883308,
+  "cached_at": 1796831716.489277,
+  "results": [
+    {
+      "rule_id": "PY002",
+      "type": "PY002",
+      "message": "Variable 'y' is assigned but never used",
+      "severity": "warning",
+      "category": "maintainability",
+      "lineno": 3,
+      "column": 0,
+      "file": "test_case_3.py",
+      "end_lineno": null,
+      "end_column": null,
+      "evidence": null,
+      "fix": null,
+      "tags": [],
+      "confidence": 1.0
+    },
+    {
+      "rule_id": "TYPE001",
+      "type": "TYPE001",
+      "message": "Definite None dereference: calling 'upper' on 'x' which may be None (None)",
+      "severity": "error",
+      "category": "type",
+      "lineno": 3,
+      "column": 0,
+      "file": "test_case_3.py",
+      "end_lineno": null,
+      "end_column": null,
+      "evidence": null,
+      "fix": null,
+      "tags": [],
+      "confidence": 1.0
+    }
+  ]
+}

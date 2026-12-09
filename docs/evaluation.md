@@ -103,15 +103,21 @@ Key observations:
 
 - Type inference is limited to constants and a few builtin constructors; it
   does not catch most attribute/type errors beyond `None.upper()`-style cases.
+  Cross-module type propagation is not yet implemented.
 - Cross-file analysis only resolves imports to files inside the scanned
   directory tree; imports from site-packages are not followed.
-- `arg_count_mismatch` does not model default values, `*args`/`**kwargs`, or
-  keyword arguments, so it over-reports on functions with optional parameters.
-- Dead-code analysis cannot see dynamic calls from frameworks (Flask routing,
-  pytest, Werkzeug), so it flags all framework-invoked function entry points.
-- No dataflow tracking across function boundaries (inter-procedural analysis).
+- Dead-code analysis now recognizes framework entry points (Flask/FastAPI
+  route handlers, pytest test functions and fixtures, Django views) and does
+  not flag them as unreachable. Genuinely unreachable blocks within functions
+  (e.g. code after a `return`/`raise`) are still reported.
+- Interprocedural dataflow analysis is implemented (call graph, taint
+  propagation, return-value propagation) but is context-insensitive: each
+  function is summarized once and call-site sensitivity is not implemented.
 - `unused` analysis cannot see external calls to public APIs (methods on
   classes meant for subclassing, signal handlers, etc.).
+- Argument-count matching now models defaults, `*args`/`**kwargs`, and keyword
+  arguments, but remains intraprocedural (calls to functions defined in other
+  files are not checked).
 
 ## Detailed per-item review
 
