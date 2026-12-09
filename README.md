@@ -48,11 +48,29 @@ pylint-pro src/
 # Generate JSON report
 pylint-pro src/ --format json --output report.json
 
+# Generate SARIF report (for GitHub Code Scanning)
+pylint-pro src/ --format sarif --output report.sarif
+
 # Only run specific checks
 pylint-pro src/ --enable security,dead_code
 
 # Disable certain checks
 pylint-pro src/ --disable complexity
+
+# Preview auto-fixes (dry-run)
+pylint-pro src/ --fix --dry-run
+
+# Apply auto-fixes
+pylint-pro src/ --fix
+
+# Show cache statistics
+pylint-pro --cache-stats
+
+# Clear cache
+pylint-pro --clear-cache
+
+# Disable caching for a single run
+pylint-pro src/ --no-cache
 ```
 
 ## Features
@@ -104,12 +122,37 @@ from utils import undefined_function  # ❌ Not defined in utils.py
 
 ### 5. Security Scanning
 
-- SQL injection patterns
-- Command injection vulnerabilities
-- Hardcoded secrets (passwords, API keys)
+- SQL injection patterns (taint-aware, traces untrusted input to `execute()`)
+- Command injection vulnerabilities (taint-aware, traces `input()` to `os.system()`)
+- Hardcoded secrets (passwords, API keys, tokens)
 - Dangerous function usage (eval, exec, pickle.loads)
+- Path traversal, SSRF, unsafe deserialization, weak cryptography rules
 
-### 6. Performance Caching **[NEW in v2.0]**
+### 6. Interprocedural Dataflow Analysis **[NEW]**
+
+- Function call graph generation
+- Taint propagation through assignments and function calls
+- Cross-function undefined variable detection
+- Unused parameter detection
+- Return-value propagation
+
+### 7. Branch-Sensitive Type Inference **[NEW]**
+
+- `if/else` branch-sensitive type tracking with union types
+- Function return-type inference
+- Parameter and argument type tracking
+- Optional/nullable type detection
+- List and dictionary element type inference
+- Possible `None` dereference detection
+
+### 8. Auto-Fixing **[NEW]**
+
+- Remove unused imports safely
+- Remove unused local variables
+- Preview changes with `--fix --dry-run` (unified diff)
+- Apply with `--fix`
+
+### 9. Performance Caching **[NEW in v2.0]**
 
 Only re-analyzes files that changed:
 
@@ -180,15 +223,20 @@ pylint-pro src/ --enable security,dead_code
 # Disable complexity checking
 pylint-pro src/ --disable complexity
 
-# Available rules:
-#   - unused_vars
-#   - dead_code
-#   - infinite_loop
-#   - type_check
-#   - security
-#   - complexity
-#   - undefined_vars
-#   - cross_file
+# Available rules (legacy names and rule IDs):
+#   Legacy name   Rule ID     Description
+#   -----------   -------     -----------
+#   unused_vars   PY002       Unused variable
+#   dead_code     PY003       Unreachable code
+#   infinite_loop PY007       Infinite loop
+#   type_check    TYPE001     Possible None dereference
+#   security      SEC001      SQL injection / command injection
+#   complexity    PERF001     Performance issues
+#   undefined_vars PY001      Undefined variable
+#   cross_file    PY004       Unused import
+
+# Rule IDs can also be used directly:
+pylint-pro src/ --enable TYPE001,SEC001,PY001
 ```
 
 ### Output Formats
@@ -305,20 +353,20 @@ issue counts on real repos, and the list of known misses.
 
 **Honest assessment:**
 
-1. **Type inference is basic** - doesn't match mypy's sophistication. We use simple heuristics.
+1. **Type inference is intraprocedural** - doesn't match mypy's sophistication. We use CFG-aware heuristics within each function but no cross-module type propagation.
 
 2. **Cross-file analysis is local** - only analyzes files in the current directory tree. Can't follow imports to site-packages.
 
-3. **Some false positives** - Dataflow analysis is conservative. May flag valid code patterns.
+3. **Interprocedural analysis is context-insensitive** - each function is analyzed once with a summary; call-site sensitivity is not implemented.
 
-4. **No auto-fix** - The `--fix` flag is experimental and limited. Manual fixes required.
+4. **Some false positives** - Dataflow analysis is conservative. May flag valid code patterns.
 
 5. **Python 3.8+ only** - Uses AST features not available in older versions.
 
 6. **Performance** - Complex files (>5000 lines) can be slow. Cache helps but first run is heavy.
 
-**Use PyLint Pro for:** Logic errors, security issues, code quality checks
-**Use mypy for:** Type checking
+**Use PyCodeR for:** Logic errors, security issues, taint tracking, code quality checks
+**Use mypy for:** Comprehensive type checking
 **Use black for:** Code formatting
 
 ## Development
