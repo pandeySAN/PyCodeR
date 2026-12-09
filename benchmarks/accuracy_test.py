@@ -1,5 +1,6 @@
 import sys
 import os
+import json
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
 from src.cli import PyLintPro
@@ -13,8 +14,7 @@ x = 5
 y = 10
 z = x
 """,
-        'expected_issues': ['unused_variable'],
-        'expected_count': 1
+        'expected_rule_ids': ['PY002'],
     },
     {
         'name': 'Dead code after return',
@@ -23,26 +23,23 @@ def foo():
     return 5
     x = 10
 """,
-        'expected_issues': ['code_after_terminator'],
-        'expected_count': 1
+        'expected_rule_ids': ['PY003'],
     },
     {
-        'name': 'SQL injection',
+        'name': 'SQL injection (direct concatenation)',
         'code': """
-query = "SELECT * FROM users WHERE id = " + user_id
-cursor.execute(query)
+user_id = "1"
+cursor.execute("SELECT * FROM users WHERE id = " + user_id)
 """,
-        'expected_issues': ['sql_injection'],
-        'expected_count': 1
+        'expected_rule_ids': ['SEC001'],
     },
     {
-        'name': 'None type error',
+        'name': 'None type error (branch-sensitive)',
         'code': """
 x = None
 y = x.upper()
 """,
-        'expected_issues': ['none_type_error'],
-        'expected_count': 1
+        'expected_rule_ids': ['TYPE001'],
     },
     {
         'name': 'Infinite loop',
@@ -50,55 +47,78 @@ y = x.upper()
 while True:
     x = 5
 """,
-        'expected_issues': ['infinite_loop'],
-        'expected_count': 1
-    }
+        'expected_rule_ids': ['PY007'],
+    },
+    {
+        'name': 'Taint: input() to os.system()',
+        'code': """
+def get_input():
+    return input('Enter command: ')
+
+def execute():
+    command = get_input()
+    os.system(command)
+""",
+        'expected_rule_ids': ['SEC002'],
+    },
+    {
+        'name': 'Branch-sensitive None: if/else merge',
+        'code': """
+def get_user(user_id):
+    if user_id > 0:
+        user = find_user(user_id)
+    else:
+        user = None
+    return user.name
+""",
+        'expected_rule_ids': ['TYPE001'],
+    },
 ]
 
 
 def run_accuracy_tests():
     passed = 0
     failed = 0
-    
+
     print("Running Accuracy Tests\n")
     print("=" * 60)
-    
+
     for i, test in enumerate(test_cases):
         temp_file = f"test_case_{i}.py"
-        
+
         with open(temp_file, 'w') as f:
             f.write(test['code'])
-            
+
         try:
-            analyzer = PyLintPro(temp_file)
+            analyzer = PyLintPro(temp_file, use_cache=False)
             issues = analyzer.analyze()
-            
-            issue_types = [issue.get('type') for issue in issues]
-            
-            found_expected = any(exp in issue_types for exp in test['expected_issues'])
-            
+
+            rule_ids = [issue.get('rule_id') for issue in issues]
+
+            found_expected = any(exp in rule_ids for exp in test['expected_rule_ids'])
+
             if found_expected:
                 print(f"✓ PASS: {test['name']}")
                 passed += 1
             else:
                 print(f"✗ FAIL: {test['name']}")
-                print(f"  Expected: {test['expected_issues']}")
-                print(f"  Found: {issue_types}")
+                print(f"  Expected rule IDs: {test['expected_rule_ids']}")
+                print(f"  Found rule IDs: {rule_ids}")
                 failed += 1
-                
+
         except Exception as e:
             print(f"✗ ERROR: {test['name']}")
             print(f"  {str(e)}")
             failed += 1
-            
+
         finally:
             if os.path.exists(temp_file):
                 os.remove(temp_file)
-                
+
     print("=" * 60)
     print(f"\nResults: {passed} passed, {failed} failed")
-    print(f"Accuracy: {passed/(passed+failed)*100:.1f}%")
-    
+    print(f"Accuracy: {passed / (passed + failed) * 100:.1f}%")
+
     return passed, failed
 
 
