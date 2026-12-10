@@ -145,7 +145,7 @@ complexity          - High cyclomatic complexity
 
 ## Next Steps
 
-1. **Read the full README**: `README_NEW.md` for all features
+1. **Read the full README**: `README.md` for all features
 2. **Check examples**: `examples/demo.py` shows various detections
 3. **Run benchmarks**: `python benchmarks/run_benchmarks.py`
 4. **Set up CI**: See `.github/workflows/pylint-pro.yml`

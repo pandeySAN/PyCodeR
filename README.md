@@ -328,9 +328,15 @@ python benchmarks/run_benchmarks.py
 
 ## Accuracy
 
-A manual review of a stratified random sample of 50 findings produced against
-real repos (requests 2.34.2, flask 3.2.0.dev) gave the following false-positive
-rates per detector:
+Two manual false-positive reviews are published. The README sample below is the
+**v2.0 baseline**; `docs/evaluation.md` is the **more comprehensive current
+assessment**.
+
+### README sample — v2.0 baseline (50 findings, 26% FP)
+
+A stratified random sample of 50 findings produced against real repos
+(requests 2.34.2, flask 3.2.0.dev) gave the following false-positive rates per
+detector:
 
 | Category | Sample | FP | FP rate |
 |----------|--------|----|---------|
@@ -343,30 +349,53 @@ rates per detector:
 
 "unused" combines unused_import, unused_function, unused_class, unused_variable.
 
-Arg-count mismatches are mostly FP on real code because external libraries
-accept `*args`/`**kwargs`, which this analyzer does not model. Unused-symbol
-reports are partly FP because pytest test functions and dunder methods are
-referenced by frameworks rather than by static source references.
+Arg-count mismatches were mostly FP because the analyzer counted only positional
+arguments, missing default values, keyword arguments, `*args` and `**kwargs`.
+This is now fixed: default arguments, keyword arguments, `*args`/`**kwargs` and
+calls to external functions are modeled (see `src/detectors/type_checker.py`).
+
+Unused-symbol reports were partly FP because pytest test functions and dunder
+methods are referenced by frameworks rather than by static source references.
+Framework entry points (Flask/FastAPI routes, pytest fixtures/tests, Django
+views) are now recognized as used.
+
+### Current assessment — `docs/evaluation.md` (116 findings, 57.8% FP)
+
+The larger manual review covering all six detector categories is the more
+comprehensive and current assessment, with per-item reasoning recorded in
+`docs/evaluation_sample.md`. Its key findings:
+
+| Category | Sample | FP | FP rate |
+|----------|--------|----|---------|
+| arg_count_mismatch | 20 | 19 | 95.0% |
+| complexity | 20 | 0 | 0.0% |
+| dead_code | 20 | 20 | 100.0% |
+| security | 16 | 0 | 0.0% |
+| undefined_variable | 20 | 17 | 85.0% |
+| unused | 20 | 11 | 55.0% |
+| **Overall** | **116** | **67** | **57.8%** |
+
+**Implemented improvements** (now in the codebase):
+- **Argument-count matching** models defaults, keyword arguments, `*args` and
+  `**kwargs`; calls to external/unknown functions are not flagged.
+- **Framework-aware dead-code detection** recognizes Flask/FastAPI route
+  handlers, pytest test functions and fixtures, and Django views, so they are
+  not flagged as unreachable.
+- **Undefined-variable detection** resolves imported module names, module-level
+  variables, `except X as e` handler names, and walrus operator targets.
+- **Unused-symbol detection** recognizes framework entry points, `from __future__`
+  imports, and names used only in type annotations.
+
+**Remaining limitations** (targeted at v2.1+):
+- Argument-count matching and undefined-variable checks remain intraprocedural;
+  calls to functions defined in other files are not checked.
+- Cross-module imports and `TYPE_CHECKING`-only names may still cause false
+  positives.
+- Dead-code and unused-symbol analysis do not see cross-module references
+  (e.g. public API methods meant for subclassing, signal handlers).
 
 See `docs/evaluation.md` for full benchmark numbers, repo versions, per-category
 issue counts on real repos, and the list of known misses.
-
-### Evaluation versions
-
-Two evaluation samples are published:
-
-- **README sample (50 findings, 26% FP):** A stratified random sample reviewed
-  for the v2.0 release, reported above.
-- **`docs/evaluation.md` sample (116 findings, 57.8% FP):** A larger, more
-  detailed manual review covering all six detector categories, with per-item
-  reasoning recorded in `docs/evaluation_sample.md`.
-
-The difference in sample size and selection method accounts for the different
-false-positive rates. The 116-finding review is the more comprehensive and
-current assessment; the 50-finding sample is an earlier stratified snapshot.
-Both agree on the direction of the problem: argument-count mismatches, dead
-code, undefined variables, and unused symbols are the main sources of false
-positives, which v2.1 targets.
 
 
 ## Limitations & Known Issues
