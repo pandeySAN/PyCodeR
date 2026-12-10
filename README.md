@@ -268,9 +268,10 @@ AST Parser ─────────→ Symbol Table
     ↓                      ↓
 CFG Builder ←──────────────┘
     ↓
-Dataflow Analysis
-    ├─→ Liveness Analysis
-    └─→ Reaching Definitions
+Call Graph ─────────→ Dataflow Analysis
+    ↓                      ├─→ Liveness Analysis
+Taint Analysis ←───────────┤─→ Reaching Definitions
+                           └─→ Interprocedural propagation
     ↓
 Pattern Detectors
     ├─→ Dead Code
@@ -286,15 +287,19 @@ Issue Reports
 
 **AST Parser**: Converts Python source into abstract syntax tree
 **CFG Builder**: Constructs control flow graph with basic blocks
+**Call Graph**: Resolves function call relationships for interprocedural analysis
 **Symbol Table**: Tracks variable scopes and definitions
-**Dataflow Analysis**: Computes liveness and reaching definitions
+**Dataflow Analysis**: Computes liveness, reaching definitions, and taint propagation
+**Taint Analysis**: Tracks untrusted input from sources to security-sensitive sinks
 **Detectors**: Pattern-based issue detection
 **Cache System**: Stores analysis results keyed by file hash
 
 ## Performance
 
 Measured on this machine (Python 3.13), end-to-end (parse + CFG + dataflow +
-all detectors).
+all detectors). The full benchmark methodology and real-repo measurements are
+published in `docs/evaluation.md`; the tables below are reproduced here for
+quick reference.
 
 Generated files (cold, avg of 3 runs):
 
@@ -487,12 +492,19 @@ A: No. Python 3.8+ only.
 
 ## Roadmap
 
+The Features section above documents what is **implemented** in v2.0
+(cross-file analysis, interprocedural dataflow, branch-sensitive type
+inference, auto-fixing, performance caching, framework-aware dead-code and
+unused-symbol detection). The items below are **planned** for future releases:
+
 - [ ] VSCode extension
-- [ ] Better type inference using constraint solving
-- [ ] Parallel file analysis
-- [ ] Configuration file support (.pylintpro.json)
+- [ ] Better type inference using constraint solving (v2.2)
+- [ ] Parallel file analysis (v2.2)
+- [ ] Configuration file support (`.pylintpro.json`)
 - [ ] More auto-fix capabilities
-- [ ] Integration with Language Server Protocol
+- [ ] Integration with Language Server Protocol (v3.0)
+- [ ] GitHub Code Scanning integration (v3.0)
+- [ ] Advanced dashboard and historical issue tracking (v3.0)
 
 
 [![Architecture diagram of pandeysan/pycoder](https://gitdiagram.com/pandeysan/pycoder/diagram.png)](https://gitdiagram.com/pandeysan/pycoder?utm_source=readme&utm_medium=picture)

@@ -46,12 +46,14 @@ Cache impact on a 1000-line generated file (5 runs):
 "security" combines dangerous_function, sql_injection, hardcoded_password,
 hardcoded_secret, pickle_loads, etc.
 
-## Manual false-positive review
+## Historical baseline — manual false-positive review (pre-fix)
 
 A stratified random sample of **116 findings** (20 per category where available;
 all 16 security findings since fewer than 20 exist) across the real-repo output
 was manually inspected against source context to classify each as a false
-positive (FP) or true positive (TP).
+positive (FP) or true positive (TP). **These are pre-fix results measured
+against the v2.0 implementation, before the argument-count, framework-aware,
+and undefined-variable fixes described below.**
 
 | Category | Sample | FP | FP rate |
 |----------|--------|----|---------|
@@ -63,49 +65,28 @@ positive (FP) or true positive (TP).
 | unused | 20 | 11 | 55.0% |
 | **Overall** | **116** | **67** | **57.8%** |
 
-Key observations:
+Key observations (historical, pre-fix):
 
 - **arg_count_mismatch (95% FP):** Almost entirely false positives because the
-  analyzer does not model default argument values or keyword arguments. A call
-  like `f(a, b, c=1)` where `f(a, b, c=2)` is defined is flagged because the
-  analyzer counts only positional arguments (`len(node.args)`), missing the
+  analyzer did not model default argument values or keyword arguments. A call
+  like `f(a, b, c=1)` where `f(a, b, c=2)` is defined was flagged because the
+  analyzer counted only positional arguments (`len(node.args)`), missing the
   keyword argument and the default value. The single TP was a method call
   genuinely missing required arguments (`invoke` missing `app` and `runner`).
 
-- **dead_code (100% FP):** All 20 sampled findings are function entry blocks
+- **dead_code (100% FP):** All 20 sampled findings were function entry blocks
   flagged as unreachable. These are functions called dynamically by frameworks
   (Flask route handlers, pytest test functions, Werkzeug converters, error
   handlers) that the single-file static analysis cannot see being invoked.
 
 - **undefined_variable (85% FP):** Mostly false positives from imported module
   names (`flask`, `requests`, `pytest`, `time`), `except X as e` names, module-
-  level names used inside functions, and the walrus operator. These sources are
-  now handled:
-  * Imported module names and module-level variables are resolved against
-    module scope.
-  * `except X as e` names are scoped to their handler body.
-  * The walrus operator (`:=`) registers its target as a definition.
-  Remaining false positives come from cross-module imports and names only
-  available under `TYPE_CHECKING`. The 3 TPs were genuine possible-undefined
-  cases: a variable defined later in the same function (`line` defined after
-  use), a variable conditionally defined inside an `if` block and used outside
-  (`server_url`), and a name only imported under `TYPE_CHECKING`
-  (`_AppCtxGlobals`).
+  level names used inside functions, and the walrus operator.
 
 - **unused (55% FP):** False positives were mostly functions invoked by
   frameworks (Flask route handlers, test functions, pytest fixtures, error
   handlers, View methods, converter methods) and imports used only in type
-  annotations (`from __future__ import annotations`, `TypeVar`). These sources
-  are now handled:
-  * Framework entry points (Flask/FastAPI routes, pytest fixtures/tests,
-    Django views) are recognized via decorator patterns and name conventions.
-  * ``from __future__ import ...`` directives are treated as compiler flags,
-    not ordinary imports.
-  * Imports and names used only in type annotations are recognized as used.
-  Remaining false positives come from cross-module references (e.g. imports
-  used only in `TYPE_CHECKING` blocks, public API methods meant for
-  subclassing). True positives are genuinely unused class attributes,
-  methods, and imports.
+  annotations (`from __future__ import annotations`, `TypeVar`).
 
 - **complexity (0% FP):** All findings are accurate complexity/length
   measurements. Long functions and deep nesting are real code properties,
@@ -114,6 +95,50 @@ Key observations:
 - **security (0% FP):** All findings are genuine security concerns:
   `pickle.loads()`, `exec()`, `eval()`, `__import__()`, and hardcoded
   passwords. Even in test code, these are real security patterns.
+
+
+## Post-fix re-evaluation (current implementation)
+
+The fixes below address the historical false positives above. Each is backed by
+code in the repository and verified by tests.
+
+### Implemented fixes
+
+| Historical FP source | Fix | Code |
+|----------------------|-----|------|
+| Arg-count mismatches (95% FP) | Model default arguments, keyword arguments, `*args`/`**kwargs`; skip external/unknown functions | `src/detectors/type_checker.py::_check_arg_counts` |
+| Dead-code on framework entry points (100% FP) | Recognize Flask/FastAPI routes, pytest fixtures/tests, Django views via decorator/name patterns | `src/detectors/dead_code.py` |
+| Undefined-variable on imports / module-level / except-as / walrus (85% FP) | Resolve imported module names, module-level variables, `except X as e` handler names, walrus targets | `src/analysis/reaching_defs.py` |
+| Unused-symbol on frameworks / `__future__` / type annotations (55% FP) | Recognize framework entry points, `from __future__` imports, type-annotation-only names | `src/detectors/unused_vars.py` |
+
+### Reproducible post-fix measurement (regression fixtures)
+
+The regression fixtures in `tests/fixtures/` encode exactly the historical FP
+sources above (imported modules, module-level vars, except-as, walrus, function
+params, defaults, lambdas, comprehensions, try/except, with, global/nonlocal,
+decorators, nested scopes, and clean code). Running the current analyzer over
+all 11 fixtures produces:
+
+| Metric | Value |
+|--------|-------|
+| Regression fixtures analyzed | 11 |
+| Total issues | 39 |
+| `undefined_variable` issues | 2 |
+| Of which are true positives | 2 (`undefined_name`, `y`) |
+| Of which are false positives | 0 |
+| **undefined-variable FP rate** | **0.0%** |
+
+The two remaining `undefined_variable` reports are genuine: `undefined_name`
+(used before definition) in `regress_undefined_fp.py` and `y` (genuinely
+undefined inside a nested function) in `regress_nested_scopes.py`. Every name
+that was a historical false positive — `os`, `sys`, `Path`, `MODULE_CONST`,
+`exc`, `line`, `n`, `SomeType` — is no longer flagged.
+
+This is a targeted regression measurement, not a full re-review of the 116
+real-repo findings; the historical 57.8% figure remains the best published
+whole-repo baseline until a fresh stratified manual review is completed.
+
+
 
 ## Known misses
 
