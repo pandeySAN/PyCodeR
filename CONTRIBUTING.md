@@ -118,7 +118,7 @@ class MyDetector(ast.NodeVisitor):
 ### Code Organization
 
 ```
-src/
+pylint_pro/
 ├── parser/      - AST parsing, symbol tables
 ├── cfg/         - Control flow graph
 ├── analysis/    - Dataflow algorithms

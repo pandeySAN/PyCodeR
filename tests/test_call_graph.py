@@ -6,8 +6,8 @@ import os
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
-from src.parser.ast_parser import ASTParser
-from src.analysis.call_graph import build_call_graph, find_unreachable_functions
+from pylint_pro.parser.ast_parser import ASTParser
+from pylint_pro.analysis.call_graph import build_call_graph, find_unreachable_functions
 
 
 class TestCallGraph(unittest.TestCase):

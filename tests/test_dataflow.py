@@ -3,11 +3,11 @@ import sys
 import os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
-from src.parser.ast_parser import ASTParser
-from src.cfg.cfg_builder import build_cfg
-from src.analysis.dataflow import analyze_dataflow
-from src.analysis.liveness import analyze_liveness
-from src.analysis.reaching_defs import ReachingDefinitions
+from pylint_pro.parser.ast_parser import ASTParser
+from pylint_pro.cfg.cfg_builder import build_cfg
+from pylint_pro.analysis.dataflow import analyze_dataflow
+from pylint_pro.analysis.liveness import analyze_liveness
+from pylint_pro.analysis.reaching_defs import ReachingDefinitions
 
 
 class TestDataFlow(unittest.TestCase):

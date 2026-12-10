@@ -3,7 +3,7 @@ import sys
 import os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
-from src.cli import PyLintPro
+from pylint_pro.cli import PyLintPro
 
 
 def benchmark_file(filepath, iterations=3):

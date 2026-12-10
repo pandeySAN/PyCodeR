@@ -3,7 +3,7 @@ import os
 import json
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
-from src.cli import PyLintPro
+from pylint_pro.cli import PyLintPro
 
 
 test_cases = [

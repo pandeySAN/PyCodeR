@@ -1,0 +1,25 @@
+{
+  "schema_version": 2,
+  "filepath": "/var/folders/dp/qr3nbqcj2ys51v5wp4s5jnk80000gn/T/tmpavdzr9yz/b.py",
+  "content_hash": "5534ebe54dc19e9e0b84f7aa4ea448a848b91d3881763ae4667b45721a2fdd8c",
+  "mtime": 1796898507.277507,
+  "cached_at": 1796898507.279406,
+  "results": [
+    {
+      "rule_id": "PY002",
+      "type": "PY002",
+      "message": "Variable 'ok' is assigned but never used",
+      "severity": "warning",
+      "category": "maintainability",
+      "lineno": 1,
+      "column": 0,
+      "file": "/var/folders/dp/qr3nbqcj2ys51v5wp4s5jnk80000gn/T/tmpavdzr9yz/b.py",
+      "end_lineno": null,
+      "end_column": null,
+      "evidence": null,
+      "fix": null,
+      "tags": [],
+      "confidence": 1.0
+    }
+  ]
+}

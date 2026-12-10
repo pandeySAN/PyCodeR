@@ -2,11 +2,12 @@ import sys
 import argparse
 import json
 import ast
+import fnmatch
 from pathlib import Path
 from typing import List, Dict, Any
 import time
 
-from .core.engine import AnalysisEngine
+from .core.engine import AnalysisEngine, should_skip_path
 from .core.diagnostics import Diagnostic, Severity, escape_html
 from .core.rule_registry import build_default_registry
 from .fixes.auto_fixer import apply_auto_fixes
@@ -76,16 +77,12 @@ class ProjectAnalyzer:
         files = []
         for pattern in ['**/*.py']:
             files.extend([str(f) for f in self.path.glob(pattern)
-                         if not self._should_skip(f)])
+                          if not self._should_skip(f, self.path)])
         return files
 
-    def _should_skip(self, filepath: Path) -> bool:
-        """Check if file should be skipped"""
-        skip_patterns = [
-            '__pycache__', '.git', '.venv', 'venv',
-            'env', '.tox', 'build', 'dist', '.eggs'
-        ]
-        return any(pattern in str(filepath) for pattern in skip_patterns)
+    def _should_skip(self, filepath: Path, root: Path) -> bool:
+        """Check if file should be skipped (exact directory names vs root)."""
+        return should_skip_path(filepath, root)
 
     def analyze_all(self) -> Dict[str, List]:
         """Analyze all files in the project"""
@@ -130,7 +127,7 @@ Examples:
         """
     )
     
-    parser.add_argument('path', nargs='?', help='Python file or directory to analyze')
+    parser.add_argument('path', nargs='*', help='Python file(s) or directory(ies) to analyze')
     parser.add_argument('--format', '-f', 
                        choices=['console', 'json', 'html', 'sarif'],
                        default='console',
@@ -190,42 +187,47 @@ Examples:
     enabled_rules = args.enable.split(',') if args.enable else None
     disabled_rules = args.disable.split(',') if args.disable else None
     
-    path = Path(args.path)
-    if not path.exists():
-        print(f"Error: Path {args.path} not found")
-        sys.exit(1)
+    paths = [Path(p) for p in args.path]
+    for p in paths:
+        if not p.exists():
+            print(f"Error: Path {p} not found")
+            sys.exit(1)
     
     start_time = time.time()
     use_cache = not args.no_cache
     
-    # Determine if analyzing file or directory
-    if path.is_file():
-        analyzer = PyLintPro(str(path), use_cache, enabled_rules, disabled_rules,
-                             cache_dir=args.cache_dir)
-        issues = analyzer.analyze()
-        all_results = {str(path): issues}
-        
-        if args.cfg_dot:
-            try:
-                from ..cfg.cfg_builder import build_cfg
-                from ..parser.ast_parser import ASTParser
-                with open(path, 'r') as f:
-                    source = f.read()
-                tree = ASTParser(source).parse()
-                if tree:
-                    cfg = build_cfg(tree)
-                    dot_file = str(path).replace('.py', '.dot')
-                    with open(dot_file, 'w') as f:
-                        f.write(cfg.to_dot())
-                    print(f"CFG saved to {dot_file}")
-            except Exception as e:
-                print(f"Could not generate CFG: {e}")
-    else:
-        # Directory analysis
-        project_analyzer = ProjectAnalyzer(str(path), use_cache, 
-                                          enabled_rules, disabled_rules,
-                                          cache_dir=args.cache_dir)
-        all_results = project_analyzer.analyze_all()
+    all_results: Dict[str, List] = {}
+    
+    # --cfg-dot only makes sense for a single file.
+    if args.cfg_dot and len(paths) == 1 and paths[0].is_file():
+        path = paths[0]
+        try:
+            from ..cfg.cfg_builder import build_cfg
+            from ..parser.ast_parser import ASTParser
+            with open(path, 'r') as f:
+                source = f.read()
+            tree = ASTParser(source).parse()
+            if tree:
+                cfg = build_cfg(tree)
+                dot_file = str(path).replace('.py', '.dot')
+                with open(dot_file, 'w') as f:
+                    f.write(cfg.to_dot())
+                print(f"CFG saved to {dot_file}")
+        except Exception as e:
+            print(f"Could not generate CFG: {e}")
+    
+    for path in paths:
+        if path.is_file():
+            analyzer = PyLintPro(str(path), use_cache, enabled_rules, disabled_rules,
+                                 cache_dir=args.cache_dir)
+            issues = analyzer.analyze()
+            all_results[str(path)] = issues
+        else:
+            # Directory analysis
+            project_analyzer = ProjectAnalyzer(str(path), use_cache,
+                                              enabled_rules, disabled_rules,
+                                              cache_dir=args.cache_dir)
+            all_results.update(project_analyzer.analyze_all())
     
     elapsed_time = time.time() - start_time
     
@@ -243,11 +245,12 @@ Examples:
     elif args.format == 'sarif':
         # Re-run analysis through the engine to get DiagnosticCollections.
         engine = AnalysisEngine(use_cache=use_cache)
-        if path.is_file():
-            collection = engine.analyze_file(str(path))
-            collections_by_file = {str(path): collection}
-        else:
-            collections_by_file = engine.analyze_project(str(path))
+        collections_by_file: Dict[str, Any] = {}
+        for path in paths:
+            if path.is_file():
+                collections_by_file[str(path)] = engine.analyze_file(str(path))
+            else:
+                collections_by_file.update(engine.analyze_project(str(path)))
         output_file = args.output or 'pylint-pro-report.sarif'
         report_from_collections(collections_by_file, output_file)
         print(f"SARIF report saved to {output_file}")

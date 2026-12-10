@@ -1,0 +1,41 @@
+{
+  "schema_version": 2,
+  "filepath": "/var/folders/dp/qr3nbqcj2ys51v5wp4s5jnk80000gn/T/tmpavdzr9yz/a.py",
+  "content_hash": "04bc04b56b3884bd5eb5be3e455e82c19090de0097923beb7f52bdfbf0d410ec",
+  "mtime": 1796898507.277449,
+  "cached_at": 1796898507.2786062,
+  "results": [
+    {
+      "rule_id": "PY001",
+      "type": "PY001",
+      "message": "Variable 'undefined_name' may be used before definition",
+      "severity": "error",
+      "category": "correctness",
+      "lineno": 1,
+      "column": 0,
+      "file": "/var/folders/dp/qr3nbqcj2ys51v5wp4s5jnk80000gn/T/tmpavdzr9yz/a.py",
+      "end_lineno": null,
+      "end_column": null,
+      "evidence": null,
+      "fix": null,
+      "tags": [],
+      "confidence": 1.0
+    },
+    {
+      "rule_id": "PY002",
+      "type": "PY002",
+      "message": "Variable 'result' is assigned but never used",
+      "severity": "warning",
+      "category": "maintainability",
+      "lineno": 1,
+      "column": 0,
+      "file": "/var/folders/dp/qr3nbqcj2ys51v5wp4s5jnk80000gn/T/tmpavdzr9yz/a.py",
+      "end_lineno": null,
+      "end_column": null,
+      "evidence": null,
+      "fix": null,
+      "tags": [],
+      "confidence": 1.0
+    }
+  ]
+}

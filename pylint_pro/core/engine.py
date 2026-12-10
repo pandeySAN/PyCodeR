@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Dict, List, Optional, Callable, Any, Set
+import fnmatch
 
 from ..parser.ast_parser import ASTParser
 from ..parser.symbol_table import build_symbol_table
@@ -36,6 +37,36 @@ from ..detectors.complexity import analyze_complexity
 
 from ..core.diagnostics import Diagnostic, DiagnosticCollection, Location, Severity
 from ..core.rule_registry import RuleRegistry, build_default_registry
+
+
+# Directory names that are never analyzed.  Matching is done on exact
+# directory names relative to the analysis root (see should_skip_path), not
+# on the absolute path, so e.g. ``environment_tools/a.py`` or a project living
+# under ``/home/me/build/`` is not skipped just because it contains "env" or
+# "build".
+SKIP_DIRS = {
+    "__pycache__", ".git", ".venv", "venv", "env", ".tox",
+    "build", "dist", ".eggs", "node_modules",
+}
+
+
+def should_skip_path(filepath: Path, root: Path) -> bool:
+    """Return True if ``filepath`` lives under a skipped directory of ``root``.
+
+    Matches exact directory names of ``filepath`` relative to ``root``,
+    plus the glob pattern ``*.egg-info``.  The analysis root itself is never
+    skipped, even if its own name is in the skip list.
+    """
+    try:
+        rel = filepath.relative_to(root)
+    except ValueError:
+        rel = filepath
+    # Directory components only; the last part is the file name itself.
+    parts = rel.parts[:-1] if len(rel.parts) > 1 else ()
+    for part in parts:
+        if part in SKIP_DIRS or fnmatch.fnmatch(part, "*.egg-info"):
+            return True
+    return False
 
 
 def _dict_to_diagnostic(d: Dict[str, Any], default_file: str = "") -> Diagnostic:
@@ -357,7 +388,7 @@ class AnalysisEngine:
         else:
             files = [
                 str(f) for f in root.rglob("*.py")
-                if not self._should_skip(f)
+                if not self._should_skip(f, root)
             ]
 
         if not files:
@@ -384,10 +415,6 @@ class AnalysisEngine:
 
         return results
 
-    @staticmethod
-    def _should_skip(filepath: Path) -> bool:
-        skip_patterns = [
-            "__pycache__", ".git", ".venv", "venv",
-            "env", ".tox", "build", "dist", ".eggs",
-        ]
-        return any(p in str(filepath) for p in skip_patterns)
+    def _should_skip(self, filepath: Path, root: Path) -> bool:
+        """Check if file should be skipped (exact directory names vs root)."""
+        return should_skip_path(filepath, root)

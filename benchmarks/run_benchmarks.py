@@ -21,7 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from src.cli import PyLintPro
+from pylint_pro.cli import PyLintPro
 
 # Real open-source projects to benchmark against (shallow clones).
 REAL_REPOS = [
@@ -193,7 +193,7 @@ def benchmark_cache_impact(file_size=1000, runs=5):
 
     finally:
         Path(filepath).unlink(missing_ok=True)
-        from src.cache import AnalysisCache
+        from pylint_pro.cache import AnalysisCache
         AnalysisCache().clear()
 
 
@@ -243,7 +243,7 @@ def benchmark_real_repos():
                   dict(sorted(cold_categories.items())))
     finally:
         shutil.rmtree(tmp_root, ignore_errors=True)
-        from src.cache import AnalysisCache
+        from pylint_pro.cache import AnalysisCache
         AnalysisCache().clear()
 
 

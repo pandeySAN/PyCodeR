@@ -357,7 +357,7 @@ detector:
 Arg-count mismatches were mostly FP because the analyzer counted only positional
 arguments, missing default values, keyword arguments, `*args` and `**kwargs`.
 This is now fixed: default arguments, keyword arguments, `*args`/`**kwargs` and
-calls to external functions are modeled (see `src/detectors/type_checker.py`).
+calls to external functions are modeled (see `pylint_pro/detectors/type_checker.py`).
 
 Unused-symbol reports were partly FP because pytest test functions and dunder
 methods are referenced by frameworks rather than by static source references.
@@ -447,7 +447,7 @@ pylint-pro --clear-cache
 
 ```
 pylint-pro/
-├── src/
+├── pylint_pro/
 │   ├── parser/          # AST parsing, symbol tables
 │   ├── cfg/             # Control flow graph construction
 │   ├── analysis/        # Dataflow analysis (liveness, reaching defs, cross-file)

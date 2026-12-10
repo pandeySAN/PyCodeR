@@ -6,9 +6,9 @@ import os
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
-from src.parser.ast_parser import ASTParser
-from src.cfg.cfg_builder import build_cfg
-from src.analysis.type_inference import (
+from pylint_pro.parser.ast_parser import ASTParser
+from pylint_pro.cfg.cfg_builder import build_cfg
+from pylint_pro.analysis.type_inference import (
     infer_types, NoneType, UnionType, UnknownType,
     ListType, DictType,
 )

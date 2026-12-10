@@ -6,10 +6,10 @@ import os
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
-from src.parser.ast_parser import ASTParser
-from src.cfg.cfg_builder import build_cfg
-from src.parser.symbol_table import build_symbol_table
-from src.analysis.interprocedural import analyze_interprocedural
+from pylint_pro.parser.ast_parser import ASTParser
+from pylint_pro.cfg.cfg_builder import build_cfg
+from pylint_pro.parser.symbol_table import build_symbol_table
+from pylint_pro.analysis.interprocedural import analyze_interprocedural
 
 
 class TestInterproceduralTaint(unittest.TestCase):

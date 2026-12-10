@@ -4,7 +4,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
-from src.cli import PyLintPro
+from pylint_pro.cli import PyLintPro
 
 FIXTURES_DIR = os.path.join(os.path.dirname(__file__), 'fixtures')
 
@@ -121,6 +121,23 @@ class TestUndefinedVariableRegression(unittest.TestCase):
         messages = " ".join(i.get('message', '') for i in issues)
         self.assertIsNotNone(re.search(r'\bundefined_name\b', messages),
                              f"Expected 'undefined_name' to be flagged ({issues})")
+
+    def test_loop_assignments_no_false_positives(self):
+        """Loop-assigned variables defined before use are not false positives
+        (for/else, while/else, nested loops, continue, target unpacking,
+        for-over-comprehension, assigned-before-modified)."""
+        import re
+        issues = _undefined_variable_issues(
+            os.path.join(FIXTURES_DIR, 'regress_loops.py'))
+        messages = " ".join(i.get('message', '') for i in issues)
+        # All of these are defined before use; none may be flagged.
+        for name in ('t', 'data', 'row', 'val', 'total', 'item', 'a', 'b',
+                     'x', 'i', 'n'):
+            self.assertIsNone(re.search(rf'\b{re.escape(name)}\b', messages),
+                              f"False positive for '{name}' ({issues})")
+        # A genuine use-before-definition inside a loop IS still flagged.
+        self.assertIsNotNone(re.search(r'\bprice\b', messages),
+                             f"Expected 'price' to be flagged ({issues})")
 
 
 if __name__ == '__main__':

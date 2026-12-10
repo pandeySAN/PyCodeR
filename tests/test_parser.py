@@ -3,8 +3,8 @@ import sys
 import os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
-from src.parser.ast_parser import ASTParser
-from src.parser.symbol_table import build_symbol_table
+from pylint_pro.parser.ast_parser import ASTParser
+from pylint_pro.parser.symbol_table import build_symbol_table
 
 
 class TestASTParser(unittest.TestCase):

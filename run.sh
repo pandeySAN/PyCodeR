@@ -10,4 +10,4 @@ if [ $# -eq 0 ]; then
     exit 1
 fi
 
-python -m src.cli "$@"
+python -m pylint_pro.cli "$@"

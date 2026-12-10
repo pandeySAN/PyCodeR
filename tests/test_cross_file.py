@@ -1,7 +1,7 @@
 import pytest
 import tempfile
 from pathlib import Path
-from src.analysis.cross_file import analyze_cross_file, CrossFileAnalyzer
+from pylint_pro.analysis.cross_file import analyze_cross_file, CrossFileAnalyzer
 
 
 def test_unused_import_detection():

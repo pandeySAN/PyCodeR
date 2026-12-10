@@ -1,11 +1,20 @@
 from setuptools import setup, find_packages
+import os
 
 with open("README.md", "r", encoding="utf-8") as f:
     long_description = f.read()
 
+# Single source of truth for the version: pylint_pro/__init__.py
+version = "2.0.0"
+with open(os.path.join("pylint_pro", "__init__.py"), encoding="utf-8") as f:
+    for line in f:
+        if line.startswith("__version__"):
+            version = line.split("=")[1].strip().strip('"').strip("'")
+            break
+
 setup(
     name="pylint-pro",
-    version="2.0.0",
+    version=version,
     author="Pandey SAN",
     author_email="sanchitpandey@users.noreply.github.com",
     description="Static code analyzer with cross-file analysis and caching",
@@ -38,7 +47,7 @@ setup(
     },
     entry_points={
         "console_scripts": [
-            "pylint-pro=src.cli:main",
+            "pylint-pro=pylint_pro.cli:main",
         ],
     },
 )

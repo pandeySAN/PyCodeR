@@ -3,13 +3,13 @@ import sys
 import os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 
-from src.parser.ast_parser import ASTParser
-from src.parser.symbol_table import build_symbol_table
-from src.cfg.cfg_builder import build_cfg
-from src.detectors.unused_vars import detect_unused_vars
-from src.detectors.dead_code import detect_dead_code
-from src.detectors.type_checker import check_types
-from src.detectors.security import scan_security
+from pylint_pro.parser.ast_parser import ASTParser
+from pylint_pro.parser.symbol_table import build_symbol_table
+from pylint_pro.cfg.cfg_builder import build_cfg
+from pylint_pro.detectors.unused_vars import detect_unused_vars
+from pylint_pro.detectors.dead_code import detect_dead_code
+from pylint_pro.detectors.type_checker import check_types
+from pylint_pro.detectors.security import scan_security
 
 
 class TestUnusedVarDetector(unittest.TestCase):
@@ -289,7 +289,7 @@ while True:
         tree = parser.parse()
         cfg = build_cfg(tree)
         
-        from src.detectors.dead_code import InfiniteLoopDetector
+        from pylint_pro.detectors.dead_code import InfiniteLoopDetector
         detector = InfiniteLoopDetector(tree)
         loops = detector.detect()
         self.assertGreater(len(loops), 0)

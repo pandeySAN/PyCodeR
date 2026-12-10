@@ -5,7 +5,7 @@
 Analyze a Python file:
 
 ```bash
-python -m src.cli yourfile.py
+python -m pylint_pro.cli yourfile.py
 ```
 
 ## Command Line Options
@@ -13,7 +13,7 @@ python -m src.cli yourfile.py
 ### Basic Analysis
 
 ```bash
-python -m src.cli mycode.py
+python -m pylint_pro.cli mycode.py
 ```
 
 This runs all detectors and outputs to console.
@@ -22,17 +22,17 @@ This runs all detectors and outputs to console.
 
 **JSON Output:**
 ```bash
-python -m src.cli mycode.py -o json -f results.json
+python -m pylint_pro.cli mycode.py -o json -f results.json
 ```
 
 **HTML Report:**
 ```bash
-python -m src.cli mycode.py -o html -f report.html
+python -m pylint_pro.cli mycode.py -o html -f report.html
 ```
 
 **Console (default):**
 ```bash
-python -m src.cli mycode.py -o console
+python -m pylint_pro.cli mycode.py -o console
 ```
 
 ### CFG Visualization
@@ -40,7 +40,7 @@ python -m src.cli mycode.py -o console
 Generate control flow graph in DOT format:
 
 ```bash
-python -m src.cli mycode.py --cfg-dot
+python -m pylint_pro.cli mycode.py --cfg-dot
 ```
 
 This creates `mycode.dot` which can be visualized with Graphviz:
@@ -151,7 +151,7 @@ Create `.git/hooks/pre-commit`:
 
 ```bash
 #!/bin/bash
-python -m src.cli $(git diff --cached --name-only --diff-filter=ACM | grep '.py$')
+python -m pylint_pro.cli $(git diff --cached --name-only --diff-filter=ACM | grep '.py$')
 if [ $? -ne 0 ]; then
     echo "PyLint Pro found issues. Commit aborted."
     exit 1
@@ -165,7 +165,7 @@ fi
 ```yaml
 - name: Run PyLint Pro
   run: |
-    python -m src.cli myapp/ -o json -f results.json
+    python -m pylint_pro.cli myapp/ -o json -f results.json
 ```
 
 **Jenkins:**
@@ -173,7 +173,7 @@ fi
 ```groovy
 stage('Static Analysis') {
     steps {
-        sh 'python -m src.cli src/ -o html -f analysis.html'
+        sh 'python -m pylint_pro.cli pylint_pro/ -o html -f analysis.html'
         publishHTML([reportDir: '.', reportFiles: 'analysis.html'])
     }
 }
@@ -184,14 +184,14 @@ stage('Static Analysis') {
 ### Analyzing Multiple Files
 
 ```bash
-for file in src/*.py; do
-    python -m src.cli "$file"
+for file in pylint_pro/*.py; do
+    python -m pylint_pro.cli "$file"
 done
 ```
 
 ### Custom Thresholds
 
-Edit `src/detectors/complexity.py` to adjust:
+Edit `pylint_pro/detectors/complexity.py` to adjust:
 - `max_complexity`: Cyclomatic complexity threshold (default: 10)
 - `max_nesting`: Maximum nesting depth (default: 4)
 - `max_lines`: Maximum function length (default: 50)

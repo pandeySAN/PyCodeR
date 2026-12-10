@@ -2,7 +2,7 @@ import pytest
 import tempfile
 import time
 from pathlib import Path
-from src.cache import AnalysisCache
+from pylint_pro.cache import AnalysisCache
 
 
 def test_cache_initialization():
