@@ -90,6 +90,29 @@ class TestUndefinedVariableRegression(unittest.TestCase):
             self.assertIsNone(re.search(rf'\b{re.escape(name)}\b', messages),
                               f"False positive for '{name}' ({issues})")
 
+    def test_type_checking_only_imports(self):
+        """Names imported only under ``TYPE_CHECKING`` are not undefined."""
+        import re
+        issues = _undefined_variable_issues(
+            os.path.join(FIXTURES_DIR, 'regress_undefined_fp.py'))
+        messages = " ".join(i.get('message', '') for i in issues)
+        self.assertIsNone(re.search(r'\bSomeType\b', messages),
+                          f"TYPE_CHECKING import flagged as undefined ({issues})")
+
+    def test_nested_scope_closure_sees_outer_params(self):
+        """Nested functions can close over outer parameters; genuinely
+        undefined names inside nested functions are still flagged."""
+        import re
+        issues = _undefined_variable_issues(
+            os.path.join(FIXTURES_DIR, 'regress_nested_scopes.py'))
+        messages = " ".join(i.get('message', '') for i in issues)
+        # Outer parameter 'x' must NOT be flagged inside the closure.
+        self.assertIsNone(re.search(r'\bx\b', messages),
+                          f"Outer parameter flagged in closure ({issues})")
+        # Genuinely undefined 'y' MUST be flagged.
+        self.assertIsNotNone(re.search(r'\by\b', messages),
+                             f"Expected 'y' to be flagged ({issues})")
+
     def test_undefined_true_positives(self):
         """Genuinely undefined variables ARE flagged."""
         import re

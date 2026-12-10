@@ -237,8 +237,9 @@ def _check_arg_counts(tree: ast.Module, result: Any) -> List[Dict[str, Any]]:
             has_vararg = args.vararg is not None
             has_kwarg = args.kwarg is not None
             num_kwonly = len(args.kwonlyargs)
-            num_kw_defaults = len(args.kw_defaults)
-            required_kwonly = max(0, num_kwonly - num_kw_defaults)
+            # ``kw_defaults`` has one entry per keyword-only argument; ``None``
+            # means that argument has no default and is therefore required.
+            required_kwonly = sum(1 for d in (args.kw_defaults or []) if d is None)
             signatures[node.name] = {
                 "min_required": min_required,
                 "max_positional": float("inf") if has_vararg else num_pos,

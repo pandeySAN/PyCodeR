@@ -52,3 +52,13 @@ def conditionally_defined(flag):
     if flag:
         x = 1
     return x
+
+
+def type_checking_only_import():
+    """Names imported only under ``TYPE_CHECKING`` are available for type
+    checking and should not be reported as undefined."""
+    from typing import TYPE_CHECKING
+    if TYPE_CHECKING:
+        from mymodule import SomeType
+    x: SomeType = None
+    return x

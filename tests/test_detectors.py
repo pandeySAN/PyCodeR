@@ -309,6 +309,92 @@ y = x.upper()
         self.assertGreater(len(issues), 0)
 
 
+class TestArgCountMismatch(unittest.TestCase):
+    """Argument-count mismatch should model defaults, keyword arguments,
+    ``*args``, ``**kwargs`` and should not flag calls to external functions."""
+
+    def _check(self, code):
+        parser = ASTParser(code)
+        tree = parser.parse()
+        return check_types(tree)
+
+    def _arg_issues(self, issues):
+        return [i for i in issues if i.get('type') == 'arg_count_mismatch']
+
+    def test_too_few_positional_is_flagged(self):
+        code = """
+def f(a, b, c):
+    return a + b + c
+
+f(1, 2)
+"""
+        issues = self._arg_issues(self._check(code))
+        self.assertGreater(len(issues), 0, issues)
+
+    def test_defaults_make_trailing_args_optional(self):
+        code = """
+def f(a, b, c=2):
+    return a + b + c
+
+f(1, 2)
+f(1, 2, 3)
+"""
+        self.assertEqual(self._arg_issues(self._check(code)), [], code)
+
+    def test_keyword_arguments_cover_required_positionals(self):
+        code = """
+def f(a, b, c=2):
+    return a + b + c
+
+f(1, c=3)
+"""
+        self.assertEqual(self._arg_issues(self._check(code)), [], code)
+
+    def test_vararg_absorbs_extra_positional(self):
+        code = """
+def f(*args):
+    return sum(args)
+
+f(1, 2, 3, 4)
+"""
+        self.assertEqual(self._arg_issues(self._check(code)), [], code)
+
+    def test_kwarg_absorbs_extra_keywords(self):
+        code = """
+def f(**kwargs):
+    return kwargs
+
+f(a=1, b=2)
+"""
+        self.assertEqual(self._arg_issues(self._check(code)), [], code)
+
+    def test_external_function_not_flagged(self):
+        code = """
+external_func(1, 2, 3)
+"""
+        self.assertEqual(self._arg_issues(self._check(code)), [], code)
+
+    def test_too_many_positional_without_vararg_is_flagged(self):
+        code = """
+def f(a, b):
+    return a + b
+
+f(1, 2, 3)
+"""
+        issues = self._arg_issues(self._check(code))
+        self.assertGreater(len(issues), 0, issues)
+
+    def test_missing_required_keyword_only_is_flagged(self):
+        code = """
+def f(*, a, b):
+    return a + b
+
+f()
+"""
+        issues = self._arg_issues(self._check(code))
+        self.assertGreater(len(issues), 0, issues)
+
+
 class TestSecurityScanner(unittest.TestCase):
     
     def test_sql_injection(self):

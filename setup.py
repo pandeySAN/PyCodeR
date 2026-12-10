@@ -11,7 +11,7 @@ setup(
     description="Static code analyzer with cross-file analysis and caching",
     long_description=long_description,
     long_description_content_type="text/markdown",
-    url="https://github.com/pylint-pro/pylint-pro",
+    url="https://github.com/pandeySAN/PyCodeR",
     packages=find_packages(),
     classifiers=[
         "Development Status :: 4 - Beta",

@@ -1,11 +1,11 @@
-# Contributing to PyLint Pro
+# Contributing to PyCodeR
 
-Thanks for your interest in contributing! This document provides guidelines for contributing to PyLint Pro.
+Thanks for your interest in contributing! This document provides guidelines for contributing to PyCodeR.
 
 ## Getting Started
 
 1. Fork the repository
-2. Clone your fork: `git clone https://github.com/pylint-pro/pylint-pro`
+2. Clone your fork: `git clone https://github.com/pandeySAN/PyCodeR.git`
 3. Install in development mode: `pip install -e ".[dev]"`
 4. Install pre-commit hooks: `python hooks/install-hook.py`
 

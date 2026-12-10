@@ -1,13 +1,13 @@
-# Quick Start Guide - PyLint Pro v2.0
+# Quick Start Guide - PyCodeR v2.0
 
-Get started with PyLint Pro in under 5 minutes.
+Get started with PyCodeR in under 5 minutes.
 
 ## Installation
 
 ```bash
 # Clone the repository
-git clone https://github.com/pylint-pro/pylint-pro
-cd pylint-pro
+git clone https://github.com/pandeySAN/PyCodeR.git
+cd PyCodeR
 
 # Install
 pip install -e .
@@ -185,8 +185,8 @@ pylint-pro src/ --enable security,dead_code
 
 ## Getting Help
 
-- **Issues**: https://github.com/pylint-pro/pylint-pro/issues
-- **Discussions**: https://github.com/pylint-pro/pylint-pro/discussions
+- **Issues**: https://github.com/pandeySAN/PyCodeR/issues
+- **Discussions**: https://github.com/pandeySAN/PyCodeR/discussions
 - **Contributing**: See `CONTRIBUTING.md`
 
 ## What's Next?
