@@ -310,7 +310,7 @@ class AnalysisEngine:
         reaching = context["reaching"]
 
         if name == "unused_vars":
-            return detect_unused_vars(symbol_table, cfg)
+            return detect_unused_vars(symbol_table, cfg, tree)
         if name == "dead_code":
             return detect_dead_code(cfg, tree)
         if name == "infinite_loop":

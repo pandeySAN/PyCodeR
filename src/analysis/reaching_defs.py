@@ -133,6 +133,8 @@ class ReachingDefinitions:
         func_parent = {}
         function_and_class_names = set()
         handler_names = {}
+        # Names defined at module level (safe to use inside function bodies).
+        module_level_defined = set()
 
         def _collect_params(func_node):
             params = set()
@@ -164,6 +166,22 @@ class ReachingDefinitions:
                             if handler.name:
                                 handler_names.setdefault(enclosing_func, set()).add(handler.name)
                         walk(child, enclosing_func)
+                    elif isinstance(child, (ast.Import, ast.ImportFrom)):
+                        if isinstance(child, ast.Import):
+                            for alias in child.names:
+                                module_level_defined.add(
+                                    alias.asname if alias.asname else alias.name.split('.')[0])
+                        else:
+                            for alias in child.names:
+                                module_level_defined.add(
+                                    alias.asname if alias.asname else alias.name)
+                    elif isinstance(child, ast.Assign):
+                        # Only top-level (module-level) assignments count as
+                        # module-level defined.
+                        if enclosing_func is None:
+                            for target in child.targets:
+                                for name in self._is_def_target(target) or []:
+                                    module_level_defined.add(name)
                     else:
                         walk(child, enclosing_func)
 
@@ -217,6 +235,10 @@ class ReachingDefinitions:
                     if var in function_and_class_names:
                         continue
                     if inside_function and var in params:
+                        continue
+                    # Module-level names (imports, top-level assigns) are
+                    # available inside function bodies.
+                    if inside_function and var in module_level_defined:
                         continue
                     if var in stmt_def_vars:
                         continue
@@ -323,6 +345,23 @@ class ReachingDefinitions:
                 self.definitions[self.def_id] = def_info
                 ids.append(self.def_id)
                 self.def_id += 1
+
+        # Walrus operator (NamedExpr, e.g. ``(line := readline())``) defines
+        # its target name as a side effect of the expression.  Without this,
+        # names defined by ``:=`` are reported as undefined.
+        for named in self._named_exprs_in(stmt):
+            target = named.target
+            if isinstance(target, ast.Name):
+                def_info = {
+                    'id': self.def_id,
+                    'var': target.id,
+                    'stmt': stmt,
+                    'block': block,
+                }
+                self.definitions[self.def_id] = def_info
+                ids.append(self.def_id)
+                self.def_id += 1
+
         return ids
             
     def collect_definitions(self):
@@ -412,6 +451,14 @@ class ReachingDefinitions:
         found = []
         for child in ast.walk(node):
             if isinstance(child, ast.Lambda):
+                found.append(child)
+        return found
+
+    def _named_exprs_in(self, node):
+        """Yield all ast.NamedExpr (walrus) nodes nested inside a statement."""
+        found = []
+        for child in ast.walk(node):
+            if isinstance(child, ast.NamedExpr):
                 found.append(child)
         return found
         
@@ -614,7 +661,11 @@ class ReachingDefinitions:
                             'var': var,
                             'stmt': stmt,
                             'block': block.name,
-                            'lineno': getattr(stmt, 'lineno', -1)
+                            'lineno': getattr(stmt, 'lineno', -1),
+                            'message': (
+                                f"Variable '{var}' may be used before definition"
+                            ),
+                            'severity': 'error',
                         })
                 
                 # Register definitions made by this statement for later uses.

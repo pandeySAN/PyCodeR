@@ -79,17 +79,33 @@ Key observations:
 
 - **undefined_variable (85% FP):** Mostly false positives from imported module
   names (`flask`, `requests`, `pytest`, `time`), `except X as e` names, module-
-  level names used inside functions, and the walrus operator. The 3 TPs were
-  genuine possible-undefined cases: a variable defined later in the same
-  function (`line` defined after use), a variable conditionally defined inside
-  an `if` block and used outside (`server_url`), and a name only imported under
-  `TYPE_CHECKING` (`_AppCtxGlobals`).
+  level names used inside functions, and the walrus operator. These sources are
+  now handled:
+  * Imported module names and module-level variables are resolved against
+    module scope.
+  * `except X as e` names are scoped to their handler body.
+  * The walrus operator (`:=`) registers its target as a definition.
+  Remaining false positives come from cross-module imports and names only
+  available under `TYPE_CHECKING`. The 3 TPs were genuine possible-undefined
+  cases: a variable defined later in the same function (`line` defined after
+  use), a variable conditionally defined inside an `if` block and used outside
+  (`server_url`), and a name only imported under `TYPE_CHECKING`
+  (`_AppCtxGlobals`).
 
-- **unused (55% FP):** False positives are mostly functions invoked by
+- **unused (55% FP):** False positives were mostly functions invoked by
   frameworks (Flask route handlers, test functions, pytest fixtures, error
   handlers, View methods, converter methods) and imports used only in type
-  annotations (`from __future__ import annotations`, `TypeVar`). True positives
-  are genuinely unused class attributes, methods, and imports.
+  annotations (`from __future__ import annotations`, `TypeVar`). These sources
+  are now handled:
+  * Framework entry points (Flask/FastAPI routes, pytest fixtures/tests,
+    Django views) are recognized via decorator patterns and name conventions.
+  * ``from __future__ import ...`` directives are treated as compiler flags,
+    not ordinary imports.
+  * Imports and names used only in type annotations are recognized as used.
+  Remaining false positives come from cross-module references (e.g. imports
+  used only in `TYPE_CHECKING` blocks, public API methods meant for
+  subclassing). True positives are genuinely unused class attributes,
+  methods, and imports.
 
 - **complexity (0% FP):** All findings are accurate complexity/length
   measurements. Long functions and deep nesting are real code properties,
@@ -110,11 +126,18 @@ Key observations:
   route handlers, pytest test functions and fixtures, Django views) and does
   not flag them as unreachable. Genuinely unreachable blocks within functions
   (e.g. code after a `return`/`raise`) are still reported.
+- Undefined-variable detection now resolves imported module names,
+  module-level variables, `except X as e` handler names, and walrus operator
+  targets. Remaining limitations: cross-module imports and `TYPE_CHECKING`-only
+  names may still cause false positives.
 - Interprocedural dataflow analysis is implemented (call graph, taint
   propagation, return-value propagation) but is context-insensitive: each
   function is summarized once and call-site sensitivity is not implemented.
-- `unused` analysis cannot see external calls to public APIs (methods on
-  classes meant for subclassing, signal handlers, etc.).
+- `unused` analysis now recognizes framework entry points (Flask/FastAPI
+  routes, pytest fixtures/tests, Django views), `from __future__` imports,
+  and names used only in type annotations. Remaining limitations: external
+  calls to public APIs (methods on classes meant for subclassing, signal
+  handlers, etc.) and `TYPE_CHECKING`-only imports are not seen.
 - Argument-count matching now models defaults, `*args`/`**kwargs`, and keyword
   arguments, but remains intraprocedural (calls to functions defined in other
   files are not checked).

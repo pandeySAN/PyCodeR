@@ -42,6 +42,139 @@ print(sys.version)
         unused_imports = [u for u in unused if u['type'] == 'unused_import']
         self.assertGreater(len(unused_imports), 0)
 
+    def test_flask_route_handlers_not_unused(self):
+        code = '''
+from flask import Flask
+app = Flask(__name__)
+
+@app.route('/hello')
+def say_hello():
+    return 'Hello'
+
+@app.route('/goodbye')
+def say_goodbye():
+    return 'Goodbye'
+
+def helper():
+    return 42
+
+result = helper()
+'''
+        parser = ASTParser(code)
+        tree = parser.parse()
+        sym_table = build_symbol_table(tree)
+        
+        unused = detect_unused_vars(sym_table, tree=tree)
+        unused_names = [u['name'] for u in unused]
+        # Flask route handlers are framework callbacks, not unused.
+        self.assertNotIn('say_hello', unused_names)
+        self.assertNotIn('say_goodbye', unused_names)
+        # helper is called, so not unused either.
+        self.assertNotIn('helper', unused_names)
+
+    def test_pytest_fixtures_not_unused(self):
+        code = '''
+import pytest
+
+def test_addition():
+    assert 1 + 1 == 2
+
+@pytest.fixture
+def db_conn():
+    return 'connection'
+
+def real_func():
+    return 42
+'''
+        parser = ASTParser(code)
+        tree = parser.parse()
+        sym_table = build_symbol_table(tree)
+        
+        unused = detect_unused_vars(sym_table, tree=tree)
+        unused_names = [u['name'] for u in unused]
+        # pytest fixtures are framework callbacks.
+        self.assertNotIn('db_conn', unused_names)
+        self.assertNotIn('test_addition', unused_names)
+        # real_func is genuinely unused.
+        self.assertIn('real_func', unused_names)
+
+    def test_flask_blueprint_routes_not_unused(self):
+        code = '''
+from flask import Blueprint
+bp = Blueprint('api', __name__)
+
+@bp.route('/users')
+def get_users():
+    return {'users': []}
+
+@bp.route('/users/<int:id>')
+def get_user(id):
+    return {'id': id}
+'''
+        parser = ASTParser(code)
+        tree = parser.parse()
+        sym_table = build_symbol_table(tree)
+        
+        unused = detect_unused_vars(sym_table, tree=tree)
+        unused_names = [u['name'] for u in unused]
+        self.assertNotIn('get_users', unused_names)
+        self.assertNotIn('get_user', unused_names)
+
+    def test_future_import_annotations_not_unused(self):
+        code = '''
+from __future__ import annotations
+from typing import TypeVar
+
+T = TypeVar('T')
+'''
+        parser = ASTParser(code)
+        tree = parser.parse()
+        sym_table = build_symbol_table(tree)
+        
+        unused = detect_unused_vars(sym_table, tree=tree)
+        unused_names = [u['name'] for u in unused]
+        # ``from __future__ import annotations`` is a compiler directive,
+        # not an ordinary import that needs referencing.
+        self.assertNotIn('annotations', unused_names)
+
+    def test_type_annotation_imports_not_unused(self):
+        code = '''
+from typing import List, Optional
+from mymodule import MyClass
+
+x: List[int] = [1, 2, 3]
+y: Optional[MyClass] = None
+'''
+        parser = ASTParser(code)
+        tree = parser.parse()
+        sym_table = build_symbol_table(tree)
+        
+        unused = detect_unused_vars(sym_table, tree=tree)
+        unused_names = [u['name'] for u in unused]
+        # Imports used only in type annotations are considered used.
+        self.assertNotIn('List', unused_names)
+        self.assertNotIn('Optional', unused_names)
+        self.assertNotIn('MyClass', unused_names)
+
+    def test_genuinely_unused_still_flagged(self):
+        code = '''
+def used_func():
+    return 1
+
+def unused_func():
+    return 42
+
+result = used_func()
+'''
+        parser = ASTParser(code)
+        tree = parser.parse()
+        sym_table = build_symbol_table(tree)
+        
+        unused = detect_unused_vars(sym_table, tree=tree)
+        unused_names = [u['name'] for u in unused]
+        self.assertIn('unused_func', unused_names)
+        self.assertIn('result', unused_names)
+
 
 class TestDeadCodeDetector(unittest.TestCase):
     

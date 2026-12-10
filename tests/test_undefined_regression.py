@@ -18,13 +18,14 @@ REGRESSION_FIXTURES = [
     'regress_with.py',
     'regress_global_nonlocal.py',
     'regress_decorators.py',
+    'regress_undefined_fp.py',
 ]
 
 
 def _undefined_variable_issues(filepath):
     analyzer = PyLintPro(filepath, use_cache=False)
     issues = analyzer.analyze()
-    return [i for i in issues if i.get('type') == 'undefined_variable']
+    return [i for i in issues if i.get('type') in ('undefined_variable', 'PY001')]
 
 
 class TestUndefinedVariableRegression(unittest.TestCase):
@@ -74,6 +75,29 @@ class TestUndefinedVariableRegression(unittest.TestCase):
         issues = _undefined_variable_issues(
             os.path.join(FIXTURES_DIR, 'regress_decorators.py'))
         self.assertEqual(issues, [], issues)
+
+    def test_undefined_false_positives(self):
+        """No false positives for walrus, imports, module-level vars,
+        except-as inside handler."""
+        import re
+        issues = _undefined_variable_issues(
+            os.path.join(FIXTURES_DIR, 'regress_undefined_fp.py'))
+        messages = " ".join(i.get('message', '') for i in issues)
+        # These should NOT appear as whole words in any message:
+        # walrus targets (line, n), imported names (os, sys, Path),
+        # module-level const (MODULE_CONST), except-as (exc)
+        for name in ('line', 'n', 'os', 'sys', 'Path', 'MODULE_CONST', 'exc'):
+            self.assertIsNone(re.search(rf'\b{re.escape(name)}\b', messages),
+                              f"False positive for '{name}' ({issues})")
+
+    def test_undefined_true_positives(self):
+        """Genuinely undefined variables ARE flagged."""
+        import re
+        issues = _undefined_variable_issues(
+            os.path.join(FIXTURES_DIR, 'regress_undefined_fp.py'))
+        messages = " ".join(i.get('message', '') for i in issues)
+        self.assertIsNotNone(re.search(r'\bundefined_name\b', messages),
+                             f"Expected 'undefined_name' to be flagged ({issues})")
 
 
 if __name__ == '__main__':
