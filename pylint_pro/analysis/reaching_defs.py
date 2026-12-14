@@ -135,6 +135,21 @@ class ReachingDefinitions:
                 if isinstance(node, ast.Name):
                     all_names.add(node.id)
 
+        # Names loaded (read) anywhere inside each function's AST subtree,
+        # keyed by function name.  Used to initialise may-in at function entry
+        # blocks so that variable scope is respected: a variable defined in
+        # one function does not kill the "possibly undefined" status of the
+        # same-named variable in another function.
+        names_used_in_func = {}
+        if self.tree is not None:
+            for node in ast.walk(self.tree):
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    used = set()
+                    for child in ast.walk(node):
+                        if isinstance(child, ast.Name) and isinstance(child.ctx, ast.Load):
+                            used.add(child.id)
+                    names_used_in_func[node.name] = used
+
         def always_defined(fn):
             s = set(builtin_names)
             s.update(module_level_defined)
@@ -151,6 +166,12 @@ class ReachingDefinitions:
                 if def_info["block"] is block
             }
 
+        def func_entry_block(fn):
+            for b in self.cfg.blocks:
+                if b.name == f"{fn}_entry":
+                    return b
+            return None
+
         may_in = {b: set() for b in self.cfg.blocks}
         may_out = {b: set() for b in self.cfg.blocks}
 
@@ -158,11 +179,24 @@ class ReachingDefinitions:
         may_in[entry] = all_names - always_defined(None)
         may_out[entry] = may_in[entry] - defs_in_block(entry)
 
+        # Initialise function entry blocks with the names used inside each
+        # function (minus always-defined names), so scope is respected.
+        # These blocks are not updated from predecessors in the fixpoint:
+        # crossing a function boundary resets variable scope.
+        func_entry_blocks = set()
+        for fn in params_by_function:
+            fb = func_entry_block(fn)
+            if fb is not None and fb is not entry:
+                used = names_used_in_func.get(fn, set())
+                may_in[fb] = used - always_defined(fn)
+                may_out[fb] = may_in[fb] - defs_in_block(fb)
+                func_entry_blocks.add(fb)
+
         changed = True
         while changed:
             changed = False
             for block in self.cfg.blocks:
-                if block is entry:
+                if block is entry or block in func_entry_blocks:
                     continue
                 new_in = set()
                 for pred in block.predecessors:

@@ -1,5 +1,5 @@
-# PyLint Pro cache
-.pylint-pro-cache/
+# PyCodeR cache
+.pycoder-cache/
 
 # Python bytecode
 __pycache__/

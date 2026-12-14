@@ -274,8 +274,6 @@ class InfiniteLoopVisitor(ast.NodeVisitor):
     def is_constant_true(self, node):
         if isinstance(node, ast.Constant):
             return node.value is True
-        if isinstance(node, ast.NameConstant):
-            return node.value is True
         return False
         
     def has_break_statement(self, body):

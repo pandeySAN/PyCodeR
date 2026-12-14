@@ -322,8 +322,8 @@ Real open-source repos (cold vs cached):
 
 | Repository | Version | Files | Cold time | Cached time | Speedup |
 |------------|---------|-------|-----------|-------------|---------|
-| requests   | 2.34.2  | 37    | 17.80s    | 2.85s       | 6.25x   |
-| flask      | 3.2.0.dev | 83  | 16.27s    | 6.96s       | 2.34x   |
+| requests   | 2.34.2  | 37    | 9.84s     | 1.12s       | 8.78x   |
+| flask      | 3.2.0.dev | 83  | 7.83s     | 2.73s       | 2.87x   |
 
 Run benchmarks yourself:
 

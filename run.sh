@@ -5,7 +5,7 @@ if [ $# -eq 0 ]; then
     echo ""
     echo "Examples:"
     echo "  ./run.sh example.py"
-    echo "  ./run.sh mycode.py -o html -f report.html"
+    echo "  ./run.sh mycode.py -f html -o report.html"
     echo "  ./run.sh mycode.py --cfg-dot"
     exit 1
 fi

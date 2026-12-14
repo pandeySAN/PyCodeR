@@ -315,7 +315,7 @@ def infer_expression_type(node: ast.AST, env: "TypeEnvironment") -> Type:
         return UnknownType()
     if isinstance(node, ast.Lambda):
         return FunctionType(return_type=UnknownType())
-    if isinstance(node, ast.NameConstant):  # deprecated, Python < 3.8
+    if isinstance(node, ast.Constant):
         if node.value is None:
             return NoneType()
         if isinstance(node.value, bool):

@@ -16,7 +16,7 @@ touching the CLI.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Dict, List, Optional, Callable, Any, Set
+from typing import Dict, List, Optional, Callable, Any
 import fnmatch
 
 from ..parser.ast_parser import ASTParser
@@ -290,9 +290,13 @@ class AnalysisEngine:
 
         # Assign detector results to rules.  Each result keeps its own
         # rule_id (set by the detector); if it lacks one, we fall back to the
-        # first enabled rule for that detector.  Results are de-duplicated by
-        # (rule_id, lineno, message).
-        seen_result_keys: Set[tuple] = set()
+        # first enabled rule for that detector.  Results are de-duplicated so
+        # the same underlying issue reported by two detectors is reported
+        # once.  Unused imports are de-duplicated by lineno alone (the message
+        # wording differs between the ``unused_vars`` and ``cross_file``
+        # detectors), keeping PY004 (cross_file) which is the more accurate,
+        # project-wide check.
+        seen_result_keys: Dict[tuple, Dict[str, Any]] = {}
         for detector_name, results in detector_results.items():
             rules_for_detector = detector_rules[detector_name]
             fallback_rule = rules_for_detector[0]
@@ -300,26 +304,65 @@ class AnalysisEngine:
                 # Determine the rule id for this result.
                 if isinstance(result, Diagnostic):
                     rule_id = result.rule_id or fallback_rule.rule_id
-                    key = (rule_id, result.location.line if result.location else -1, result.message)
-                    if key in seen_result_keys:
-                        continue
-                    seen_result_keys.add(key)
-                    if not result.rule_id:
-                        result.rule_id = fallback_rule.rule_id
-                        result.category = fallback_rule.category
-                        result.severity = fallback_rule.severity
-                    collection.add(result)
+                    lineno = result.location.line if result.location else -1
+                    message = result.message
+                    result_type = None
                 elif isinstance(result, dict):
                     rule_id = result.get("rule_id") or result.get("type") or fallback_rule.rule_id
-                    key = (rule_id, result.get("lineno", -1), result.get("message", ""))
-                    if key in seen_result_keys:
-                        continue
-                    seen_result_keys.add(key)
-                    if not result.get("rule_id"):
-                        result["rule_id"] = fallback_rule.rule_id
-                        result["category"] = fallback_rule.category
-                        result["severity"] = fallback_rule.severity
-                    collection.add(_dict_to_diagnostic(result, default_file=filepath))
+                    lineno = result.get("lineno", -1)
+                    message = result.get("message", "")
+                    result_type = result.get("type")
+                else:
+                    continue
+
+                # Unused imports: dedup by lineno only since the two detectors
+                # word the message differently.  All other issues: dedup by
+                # (lineno, message).
+                if result_type == "unused_import" or rule_id == "unused_import":
+                    dedup_key = (lineno, "__unused_import__")
+                else:
+                    dedup_key = (lineno, message)
+
+                effective_rule_id = (
+                    result.get("rule_id") if isinstance(result, dict)
+                    else (result.rule_id or fallback_rule.rule_id)
+                ) or fallback_rule.rule_id
+
+                existing = seen_result_keys.get(dedup_key)
+                if existing is not None:
+                    # Keep PY004 (cross_file) over other rule_ids for the same
+                    # issue; otherwise keep the first occurrence.
+                    if effective_rule_id == "PY004" and existing["effective_rule_id"] != "PY004":
+                        seen_result_keys[dedup_key] = {
+                            "rule_id": rule_id,
+                            "effective_rule_id": effective_rule_id,
+                            "result": result,
+                            "fallback_rule": fallback_rule,
+                        }
+                    continue
+                seen_result_keys[dedup_key] = {
+                    "rule_id": rule_id,
+                    "effective_rule_id": effective_rule_id,
+                    "result": result,
+                    "fallback_rule": fallback_rule,
+                }
+
+        for key, entry in seen_result_keys.items():
+            rule_id = entry["rule_id"]
+            result = entry["result"]
+            fallback_rule = entry["fallback_rule"]
+            if isinstance(result, Diagnostic):
+                if not result.rule_id:
+                    result.rule_id = fallback_rule.rule_id
+                    result.category = fallback_rule.category
+                    result.severity = fallback_rule.severity
+                collection.add(result)
+            elif isinstance(result, dict):
+                if not result.get("rule_id"):
+                    result["rule_id"] = fallback_rule.rule_id
+                    result["category"] = fallback_rule.category
+                    result["severity"] = fallback_rule.severity
+                collection.add(_dict_to_diagnostic(result, default_file=filepath))
 
         # Cache results.
         if cache:
