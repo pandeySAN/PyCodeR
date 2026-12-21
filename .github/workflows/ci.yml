@@ -36,6 +36,10 @@ jobs:
   analyze:
     needs: test
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
     steps:
       - uses: actions/checkout@v4
 
@@ -54,6 +58,7 @@ jobs:
           pycoder scan . --format sarif --output pycoder-results.sarif --fail-on error || true
 
       - name: Upload SARIF to GitHub Code Scanning
-        uses: github/codeql-action/upload-sarif@v3
+        if: github.event_name != 'pull_request' || !github.event.pull_request.head.repo.fork
+        uses: github/codeql-action/upload-sarif@v4
         with:
           sarif_file: pycoder-results.sarif

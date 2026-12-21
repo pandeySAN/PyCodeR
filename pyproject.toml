@@ -36,6 +36,7 @@ dev = [
     "coverage>=6.0",
     "pre-commit>=2.20.0",
     "mypy>=1.0.0",
+    "jsonschema>=4.0.0",
 ]
 test = [
     "pytest>=7.0.0",

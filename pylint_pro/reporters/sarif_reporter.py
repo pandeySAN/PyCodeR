@@ -106,7 +106,7 @@ def _sarif_result(
     # other viewers can render the path from source to sink.
     if trace:
         related: List[Dict[str, Any]] = []
-        flow_steps: List[Dict[str, Any]] = []
+        flow_locations: List[Dict[str, Any]] = []
         for i, step in enumerate(trace):
             step_loc = step.location
             if step_loc is None:
@@ -123,20 +123,19 @@ def _sarif_result(
                 "message": {"text": step.description},
             }
             related.append(loc_entry)
-            flow_steps.append(
+            flow_locations.append(
                 {
-                    "location": loc_entry["physicalLocation"],
-                    "description": {"text": step.description},
+                    "location": loc_entry,
                 }
             )
         if related:
             result["relatedLocations"] = related
-        if flow_steps:
+        if flow_locations:
             result["codeFlows"] = [
                 {
                     "threadFlows": [
                         {
-                            "steps": flow_steps,
+                            "locations": flow_locations,
                         }
                     ]
                 }
@@ -271,12 +270,6 @@ def generate_sarif(
                     {
                         "executionSuccessful": True,
                         "startTimeUtc": datetime.now(timezone.utc).isoformat(),
-                        "tool": {
-                            "driver": {
-                                "name": tool_name,
-                                "version": tool_version,
-                            }
-                        },
                     }
                 ],
             }
