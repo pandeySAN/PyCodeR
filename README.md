@@ -485,7 +485,7 @@ issue counts on real repos, and the list of known misses.
 
 4. **Some false positives** - Dataflow analysis is conservative. May flag valid code patterns.
 
-5. **Python 3.8+ only** - Uses AST features not available in older versions.
+5. **Python 3.10+ only** - Uses AST features not available in older versions.
 
 6. **Performance** - Complex files (>5000 lines) can be slow. Cache helps but first run is heavy.
 
@@ -558,7 +558,7 @@ A: Yes, but understand the limitations. It's a complementary tool, not a replace
 A: This is a learning/portfolio project demonstrating compiler theory and static analysis techniques. Different architecture than existing tools.
 
 **Q: Does it support Python 2?**
-A: No. Python 3.8+ only.
+A: No. Python 3.10+ only.
 
 ## Roadmap
 

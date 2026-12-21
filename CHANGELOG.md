@@ -6,7 +6,7 @@
 
 **Packaging & distribution**
 - Added `pyproject.toml` (primary packaging metadata) with `py.typed` marker.
-- Published on Python 3.9–3.13; classifiers updated.
+- Published on Python 3.10–3.13; classifiers updated.
 - Two console commands: `pycoder` (recommended) and `pylint-pro` (legacy).
 
 **CLI (`pycoder`)**

@@ -5,10 +5,9 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "pylint-pro"
 version = "3.0.0"
-display-name = "PyCodeR"
 description = "Production-grade Python static analysis and code-intelligence platform"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 license = {text = "MIT"}
 authors = [{name = "Pandey SAN", email = "sanchitpandey@users.noreply.github.com"}]
 keywords = ["static-analysis", "ast", "cfg", "dataflow", "taint", "security", "lint", "sarif"]
@@ -18,7 +17,6 @@ classifiers = [
     "Intended Audience :: Developers",
     "License :: OSI Approved :: MIT License",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.9",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",

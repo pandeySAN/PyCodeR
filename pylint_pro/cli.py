@@ -220,7 +220,7 @@ def _run_analysis(paths: List[str], engine: AnalysisEngine,
                                                config=config,
                                                cache_dir=engine.cache_dir,
                                                exclude=config.exclude)
-            all_results.update(project_analyzer.analyze_all(workers=config.jobs))
+            all_results.update(project_analyzer.analyze_all())
     return all_results
 
 
