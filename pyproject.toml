@@ -1,0 +1,57 @@
+[build-system]
+requires = ["setuptools>=61.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pylint-pro"
+version = "3.0.0"
+display-name = "PyCodeR"
+description = "Production-grade Python static analysis and code-intelligence platform"
+readme = "README.md"
+requires-python = ">=3.9"
+license = {text = "MIT"}
+authors = [{name = "Pandey SAN", email = "sanchitpandey@users.noreply.github.com"}]
+keywords = ["static-analysis", "ast", "cfg", "dataflow", "taint", "security", "lint", "sarif"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Quality Assurance",
+    "Topic :: Software Development :: Quality Tools",
+    "Topic :: Software Development :: Testing",
+    "Typing :: Typed",
+]
+dependencies = [
+    # Runtime: stdlib only. No third-party dependencies are required.
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.0.0",
+    "coverage>=6.0",
+    "pre-commit>=2.20.0",
+    "mypy>=1.0.0",
+]
+test = [
+    "pytest>=7.0.0",
+    "coverage>=6.0",
+]
+
+[project.scripts]
+"pylint-pro" = "pylint_pro.cli:main"
+"pycoder" = "pylint_pro.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["pylint_pro*"]
+
+[tool.setuptools.package-data]
+pylint_pro = ["py.typed"]
+

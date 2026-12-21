@@ -1,4 +1,5 @@
 import ast
+from typing import List, Dict, Any, Set
 
 
 # Decorator suffixes that mark a function as a framework entry point /
@@ -234,6 +235,88 @@ class UnusedCodeVisitor(ast.NodeVisitor):
         return self.defined_vars - self.used_vars
 
 
-def detect_unused_vars(symbol_table, cfg=None, tree=None):
+def detect_unused_vars(symbol_table, cfg=None, tree=None, reaching=None):
     detector = UnusedVarDetector(symbol_table, cfg, tree)
     return detector.detect()
+
+
+# ------------------------------------------------------------------
+# Unused-parameter detection
+# ------------------------------------------------------------------
+
+class UnusedParameterDetector:
+    """Detects function parameters that are never referenced in the body."""
+
+    def __init__(self, tree):
+        self.tree = tree
+        self.issues = []
+
+    def detect(self):
+        self.issues = []
+        if self.tree is None:
+            return self.issues
+        for node in ast.walk(self.tree):
+            if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            self._check_function(node)
+        return self.issues
+
+    def _check_function(self, func_node):
+        param_names = {arg.arg for arg in func_node.args.args}
+        if func_node.args.vararg:
+            param_names.add(func_node.args.vararg.arg)
+        if func_node.args.kwarg:
+            param_names.add(func_node.args.kwarg.arg)
+
+        used: Set[str] = set()
+
+        class UseVisitor(ast.NodeVisitor):
+            def __init__(self, outer_param_names):
+                self.outer_param_names = outer_param_names
+                self.used = set()
+
+            def visit_Name(self, n):
+                if isinstance(n.ctx, ast.Load) and n.id in self.outer_param_names:
+                    self.used.add(n.id)
+                self.generic_visit(n)
+
+            # Do not descend into nested functions: they have their own params.
+            def visit_FunctionDef(self, n):
+                pass
+
+            def visit_AsyncFunctionDef(self, n):
+                pass
+
+            def visit_ClassDef(self, n):
+                # Methods define their own scope; don't descend for param usage
+                # of the enclosing function.
+                pass
+
+        visitor = UseVisitor(param_names)
+        visitor.visit(func_node)
+
+        unused = param_names - visitor.used
+        unused -= {"self", "cls"}
+        if unused:
+            self.issues.append({
+                "rule_id": "PY002",
+                "type": "unused_parameter",
+                "message": (
+                    f"Unused parameter(s) in '{func_node.name}': "
+                    + ", ".join(sorted(unused))
+                ),
+                "lineno": func_node.lineno,
+                "severity": "info",
+                "category": "maintainability",
+                "tags": {"unused_parameter"},
+                "confidence": 0.9,
+            })
+
+
+def detect_unused_parameters(tree) -> List[Dict[str, Any]]:
+    """Convenience: detect unused function parameters."""
+    if tree is None:
+        return []
+    detector = UnusedParameterDetector(tree)
+    return detector.detect()
+

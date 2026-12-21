@@ -397,17 +397,32 @@ f()
 
 class TestSecurityScanner(unittest.TestCase):
     
-    def test_sql_injection(self):
+    def test_sql_injection_taint(self):
+        """Tainted input reaching cursor.execute() is SQL injection (SEC001)."""
         code = """
+user_id = input('Enter id: ')
 cursor.execute("SELECT * FROM users WHERE id = " + user_id)
 """
         parser = ASTParser(code)
         tree = parser.parse()
         
         vulns = scan_security(tree, code)
-        sql_issues = [v for v in vulns if v['type'] == 'sql_injection']
-        self.assertGreater(len(sql_issues), 0)
+        sql_issues = [v for v in vulns if v.rule_id == 'SEC001']
+        self.assertGreater(len(sql_issues), 0, [v.message for v in vulns])
         
+    def test_sql_injection_parameterised_not_flagged(self):
+        """Parameterised queries are NOT flagged as SQL injection."""
+        code = """
+user_id = input('Enter id: ')
+cursor.execute('SELECT * FROM users WHERE id = %s', (user_id,))
+"""
+        parser = ASTParser(code)
+        tree = parser.parse()
+        
+        vulns = scan_security(tree, code)
+        sql_issues = [v for v in vulns if v.rule_id == 'SEC001']
+        self.assertEqual(len(sql_issues), 0, [v.message for v in vulns])
+
     def test_dangerous_function(self):
         code = """
 eval(user_input)
@@ -416,8 +431,8 @@ eval(user_input)
         tree = parser.parse()
         
         vulns = scan_security(tree, code)
-        dangerous = [v for v in vulns if v['type'] == 'dangerous_function']
-        self.assertGreater(len(dangerous), 0)
+        dangerous = [v for v in vulns if v.rule_id == 'SEC004']
+        self.assertGreater(len(dangerous), 0, [v.message for v in vulns])
 
 
 if __name__ == '__main__':

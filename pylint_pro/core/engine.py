@@ -18,6 +18,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Dict, List, Optional, Callable, Any
 import fnmatch
+import json
 
 from ..parser.ast_parser import ASTParser
 from ..parser.symbol_table import build_symbol_table
@@ -27,9 +28,8 @@ from ..analysis.liveness import analyze_liveness
 from ..analysis.reaching_defs import ReachingDefinitions
 from ..analysis.cross_file import analyze_cross_file
 from ..analysis.call_graph import build_call_graph
-from ..analysis.interprocedural import analyze_interprocedural
 
-from ..detectors.unused_vars import detect_unused_vars
+from ..detectors.unused_vars import detect_unused_vars, detect_unused_parameters
 from ..detectors.dead_code import detect_dead_code, InfiniteLoopDetector
 from ..detectors.type_checker import check_types
 from ..detectors.security import scan_security
@@ -88,6 +88,58 @@ def _dict_to_diagnostic(d: Dict[str, Any], default_file: str = "") -> Diagnostic
     )
 
 
+def _suppression_rule_ids(source: str, lineno: int) -> Optional[Set[str]]:
+    """Return the set of rule ids suppressed on ``lineno`` (1-based).
+
+    Returns ``None`` if the line (or the preceding line) carries a blanket
+    suppression comment (``# pycoder: ignore`` or ``# noqa``), meaning *all*
+    rules are suppressed there.  Returns an empty set if no suppression
+    comment applies.  Otherwise returns the specific rule ids listed after
+    ``pycoder: ignore`` / ``noqa``.
+
+    Supported comment forms (``#`` may be indented)::
+
+        # pycoder: ignore
+        # pycoder: ignore SEC001, PY001
+        x = eval(y)  # pycoder: ignore SEC001
+        # noqa
+        # noqa: SEC001
+    """
+    if lineno < 1:
+        return set()
+    lines = source.splitlines()
+    # Check the line itself and the preceding line (comment above the code).
+    candidate_lines = []
+    if lineno - 2 >= 0:
+        candidate_lines.append(lines[lineno - 2])
+    if lineno - 1 < len(lines):
+        candidate_lines.append(lines[lineno - 1])
+    for line in candidate_lines:
+        # Strip code before an inline comment: only the comment part matters.
+        comment_part = line
+        if "#" in line:
+            comment_part = line.split("#", 1)[1]
+        comment_part = comment_part.strip()
+        lowered = comment_part.lower()
+        for keyword in ("pycoder: ignore", "noqa"):
+            if lowered.startswith(keyword):
+                rest = comment_part[len(keyword):].strip()
+                # Strip a leading colon (e.g. "noqa: SEC001").
+                if rest.startswith(":"):
+                    rest = rest[1:].strip()
+                if not rest:
+                    return None  # blanket suppression
+                return {rid.strip() for rid in rest.split(",") if rid.strip()}
+    return set()
+
+
+def _is_suppressed(source: str, lineno: int, rule_id: str) -> bool:
+    suppressed = _suppression_rule_ids(source, lineno)
+    if suppressed is None:
+        return True  # blanket suppression
+    return rule_id in suppressed
+
+
 class AnalysisEngine:
     """Core analysis engine backed by a rule registry."""
 
@@ -125,6 +177,9 @@ class AnalysisEngine:
         "SEC007": "security",
         "SEC008": "security",
         "SEC009": "security",
+        "SEC010": "security",
+        "SEC011": "security",
+        "SEC012": "security",
         "PERF001": "complexity",
         "PERF002": "complexity",
         "PERF003": "complexity",
@@ -180,13 +235,30 @@ class AnalysisEngine:
     # Per-file analysis
     # ------------------------------------------------------------------
 
+    def _context_hash(self) -> str:
+        """Hash of the active analysis configuration.
+
+        Used to invalidate the cache when enabled rules, severities or the
+        cache schema version change.
+        """
+        import hashlib
+        from ..cache import CACHE_SCHEMA_VERSION
+        enabled = sorted(r.rule_id for r in self.registry.enabled())
+        severities = {r.rule_id: r.severity for r in self.registry.all()}
+        payload = {
+            "enabled": enabled,
+            "severities": severities,
+            "schema": CACHE_SCHEMA_VERSION,
+        }
+        return hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
+
     def analyze_file(self, filepath: str) -> DiagnosticCollection:
         """Analyze a single file and return its diagnostics."""
         from ..cache import AnalysisCache
-
         collection = DiagnosticCollection()
-
-        cache = AnalysisCache(cache_dir=self.cache_dir) if self.use_cache else None
+        context_hash = self._context_hash()
+        cache = AnalysisCache(cache_dir=self.cache_dir,
+                              context_hash=context_hash) if self.use_cache else None
 
         # Try cache first.
         if cache and cache.is_cached(filepath):
@@ -237,20 +309,6 @@ class AnalysisEngine:
         reaching = ReachingDefinitions(cfg, tree)
         reaching.analyze()
 
-        # Run interprocedural analysis if any security rule is enabled.
-        # This provides taint tracking for SEC001/SEC002 etc.
-        interprocedural_diagnostics = []
-        security_enabled = any(
-            r.rule_id.startswith("SEC") for r in self.registry.enabled()
-        )
-        if security_enabled:
-            try:
-                interprocedural_diagnostics = analyze_interprocedural(
-                    tree, cfg, symbol_table
-                )
-            except Exception:  # pragma: no cover
-                interprocedural_diagnostics = []
-
         context = {
             "filepath": filepath,
             "source": source,
@@ -259,8 +317,12 @@ class AnalysisEngine:
             "cfg": cfg,
             "dataflow": dataflow,
             "reaching": reaching,
-            "interprocedural": interprocedural_diagnostics,
         }
+
+        # Rule ids that are actually enabled.  Detectors may return findings
+        # carrying sibling rule ids (e.g. the type_check detector reports
+        # TYPE001/002/003); findings for disabled rules must not leak through.
+        enabled_rule_ids = {r.rule_id for r in self.registry.enabled()}
 
         # Group enabled rules by detector function so each detector runs once.
         detector_rules: Dict[str, List[Any]] = {}
@@ -275,7 +337,7 @@ class AnalysisEngine:
         for detector_name, rules_for_detector in detector_rules.items():
             try:
                 detector_results[detector_name] = self._run_detector(
-                    detector_name, context, rules_for_detector[0]
+                    detector_name, context, rules_for_detector
                 )
             except Exception as exc:  # pragma: no cover
                 detector_results[detector_name] = []
@@ -347,10 +409,26 @@ class AnalysisEngine:
                     "fallback_rule": fallback_rule,
                 }
 
+        source = context["source"]
+
         for key, entry in seen_result_keys.items():
             rule_id = entry["rule_id"]
+            effective_rule_id = entry["effective_rule_id"]
             result = entry["result"]
             fallback_rule = entry["fallback_rule"]
+            # Skip findings for rules that are not enabled.  The effective id
+            # (after the detector fallback is applied) is authoritative.
+            if effective_rule_id not in enabled_rule_ids:
+                continue
+            lineno = -1
+            if isinstance(result, Diagnostic):
+                lineno = result.location.line if result.location else -1
+            elif isinstance(result, dict):
+                lineno = result.get("lineno", -1)
+            # Inline suppression comments take precedence: never report a
+            # finding the user has explicitly suppressed.
+            if lineno >= 0 and _is_suppressed(source, lineno, rule_id):
+                continue
             if isinstance(result, Diagnostic):
                 if not result.rule_id:
                     result.rule_id = fallback_rule.rule_id
@@ -374,9 +452,13 @@ class AnalysisEngine:
         self,
         name: str,
         context: Dict[str, Any],
-        rule: Any,
+        rules: List[Any],
     ) -> List[Any]:
-        """Run a single detector by name and return its raw results."""
+        """Run a single detector by name and return its raw results.
+
+        ``rules`` is the list of enabled rules (with this rule id) that the
+        detector's results should be attributed to.
+        """
         tree = context["tree"]
         source = context["source"]
         cfg = context["cfg"]
@@ -384,7 +466,10 @@ class AnalysisEngine:
         reaching = context["reaching"]
 
         if name == "unused_vars":
-            return detect_unused_vars(symbol_table, cfg, tree)
+            results = list(detect_unused_vars(symbol_table, cfg, tree, reaching))
+            # Add unused-parameter detection (parameters never referenced in body).
+            results.extend(detect_unused_parameters(tree))
+            return results
         if name == "dead_code":
             return detect_dead_code(cfg, tree)
         if name == "infinite_loop":
@@ -392,14 +477,13 @@ class AnalysisEngine:
         if name == "type_check":
             return check_types(tree)
         if name == "security":
-            # Pattern-based security results.
-            results = list(scan_security(tree, source))
-            # Append interprocedural taint results (they carry their own
-            # SEC rule IDs from the interprocedural analyzer).
-            for d in context.get("interprocedural", []):
-                if d.category == "security":
-                    results.append(d.to_dict())
-            return results
+            # Security findings come from the rule-aware security detector,
+            # which runs the interprocedural taint engine plus pattern-based
+            # checks.  Each result carries its own SEC rule id.
+            enabled_ids = {r.rule_id for r in rules}
+            return list(scan_security(
+                tree, source, context["filepath"],
+                enabled_rules=enabled_ids))
         if name == "complexity":
             return analyze_complexity(tree)
         if name == "undefined_vars":
@@ -423,8 +507,17 @@ class AnalysisEngine:
     # Project analysis
     # ------------------------------------------------------------------
 
-    def analyze_project(self, path: str) -> Dict[str, DiagnosticCollection]:
-        """Analyze all Python files under ``path`` (file or directory)."""
+    def analyze_project(self, path: str,
+                        workers: Optional[int] = None) -> Dict[str, DiagnosticCollection]:
+        """Analyze all Python files under ``path`` (file or directory).
+
+        Files are analysed in parallel (thread pool) when ``workers`` is set
+        and there is more than one file, since per-file analysis is
+        independent.  Cross-file analysis runs first (sequentially) and its
+        results are injected into each file's collection.
+        """
+        from concurrent.futures import ThreadPoolExecutor, as_completed
+
         root = Path(path)
         if root.is_file():
             files = [str(root)]
@@ -445,8 +538,7 @@ class AnalysisEngine:
             if file_path:
                 cross_by_file.setdefault(file_path, []).append(issue)
 
-        results: Dict[str, DiagnosticCollection] = {}
-        for filepath in files:
+        def _analyze_one(filepath: str):
             collection = self.analyze_file(filepath)
             # Inject cross-file issues for this file.
             for issue in cross_by_file.get(filepath, []):
@@ -454,7 +546,21 @@ class AnalysisEngine:
                     collection.add(issue)
                 elif isinstance(issue, dict):
                     collection.add(_dict_to_diagnostic(issue, default_file=filepath))
-            results[filepath] = collection
+            return filepath, collection
+
+        results: Dict[str, DiagnosticCollection] = {}
+        use_parallel = (workers or 1) > 1 and len(files) > 1
+
+        if use_parallel:
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                futures = {pool.submit(_analyze_one, f): f for f in files}
+                for future in as_completed(futures):
+                    filepath, collection = future.result()
+                    results[filepath] = collection
+        else:
+            for filepath in files:
+                filepath, collection = _analyze_one(filepath)
+                results[filepath] = collection
 
         return results
 

@@ -764,22 +764,21 @@ class ReachingDefinitions:
         return gen
 
     def get_kill(self, block):
-        kill = set()
-        block_defs = {}
-
-        for def_id, def_info in self.definitions.items():
-            if def_info['block'] == block:
-                var = def_info['var']
-                if var not in block_defs:
-                    block_defs[var] = []
-                block_defs[var].append(def_id)
-
-        for var, def_ids in block_defs.items():
-            for def_id, def_info in self.definitions.items():
-                if def_info['var'] == var and def_id not in def_ids:
-                    kill.add(def_id)
-
-        return kill
+        # A definition d of variable v is killed by ``block`` when ``block``
+        # defines v and d was defined in a different block.  Collect the set of
+        # variables defined in ``block`` once, then scan definitions once.
+        block_vars = {
+            def_info["var"]
+            for def_info in self.definitions.values()
+            if def_info["block"] is block
+        }
+        if not block_vars:
+            return set()
+        return {
+            def_id
+            for def_id, def_info in self.definitions.items()
+            if def_info["var"] in block_vars and def_info["block"] is not block
+        }
 
     def build_result(self):
         result = {}

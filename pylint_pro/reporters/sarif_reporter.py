@@ -13,7 +13,14 @@ from datetime import datetime, timezone
 from typing import List, Dict, Any, Optional
 from pathlib import Path
 
-from ..core.diagnostics import Diagnostic, DiagnosticCollection, Severity, escape_html
+from ..core.diagnostics import (
+    Diagnostic,
+    DiagnosticCollection,
+    DataFlowStep,
+    Location,
+    Severity,
+    escape_html,
+)
 
 
 # Map PyCodeR severity to SARIF level.
@@ -65,6 +72,7 @@ def _sarif_result(
     end_column: Optional[int] = None,
     rule_index: int = 0,
     tags: Optional[set] = None,
+    trace: Optional[List[DataFlowStep]] = None,
 ) -> Dict[str, Any]:
     region: Dict[str, Any] = {
         "startLine": max(line, 1),
@@ -92,6 +100,65 @@ def _sarif_result(
     }
     if tags:
         result["properties"]["tags"] = sorted(tags)
+
+    # Source-to-sink data-flow trace (e.g. taint findings).  Expressed as
+    # SARIF related locations plus a code flow so GitHub Code Scanning and
+    # other viewers can render the path from source to sink.
+    if trace:
+        related: List[Dict[str, Any]] = []
+        flow_steps: List[Dict[str, Any]] = []
+        for i, step in enumerate(trace):
+            step_loc = step.location
+            if step_loc is None:
+                continue
+            step_region: Dict[str, Any] = {"startLine": max(step_loc.line, 1)}
+            if step_loc.column:
+                step_region["startColumn"] = step_loc.column
+            loc_entry = {
+                "id": i,
+                "physicalLocation": {
+                    "artifactLocation": {"uri": step_loc.path or filepath},
+                    "region": step_region,
+                },
+                "message": {"text": step.description},
+            }
+            related.append(loc_entry)
+            flow_steps.append(
+                {
+                    "location": loc_entry["physicalLocation"],
+                    "description": {"text": step.description},
+                }
+            )
+        if related:
+            result["relatedLocations"] = related
+        if flow_steps:
+            result["codeFlows"] = [
+                {
+                    "threadFlows": [
+                        {
+                            "steps": flow_steps,
+                        }
+                    ]
+                }
+            ]
+        result["properties"]["trace"] = [
+            {
+                "kind": step.kind,
+                "description": step.description,
+                "variable": step.variable,
+                "location": (
+                    {
+                        "path": step.location.path,
+                        "line": step.location.line,
+                        "column": step.location.column,
+                    }
+                    if step.location
+                    else None
+                ),
+            }
+            for step in trace
+        ]
+
     return result
 
 
@@ -150,6 +217,21 @@ def generate_sarif(
             end_line = issue.get("end_lineno")
             end_col = issue.get("end_column")
 
+            trace_raw = issue.get("trace")
+            trace_steps: Optional[List[DataFlowStep]] = None
+            if trace_raw:
+                converted = []
+                for s in trace_raw:
+                    if isinstance(s, DataFlowStep):
+                        converted.append(s)
+                    else:
+                        d = dict(s)
+                        loc = d.get("location")
+                        if isinstance(loc, dict):
+                            d["location"] = Location(**loc)
+                        converted.append(DataFlowStep(**d))
+                trace_steps = converted
+
             results.append(
                 _sarif_result(
                     rule_id=rule_id,
@@ -162,6 +244,7 @@ def generate_sarif(
                     end_column=end_col,
                     rule_index=rule_index_map[rule_id],
                     tags=set(issue.get("tags", [])),
+                    trace=trace_steps,
                 )
             )
 

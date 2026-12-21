@@ -42,6 +42,8 @@ class Fix:
     confidence: float = 1.0
     safe: bool = True                   # False = requires developer judgment
     applied: bool = False
+    skipped: bool = False               # True if the fix was not applied
+    skip_reason: Optional[str] = None   # Why the fix was skipped, if any
 
 
 @dataclass
@@ -52,6 +54,22 @@ class FixResult:
     original_source: str = ""
     fixed_source: str = ""
     applied: bool = False
+
+    @property
+    def applied_fixes(self) -> List[Fix]:
+        return [f for f in self.fixes if f.applied and not f.skipped]
+
+    @property
+    def skipped_fixes(self) -> List[Fix]:
+        return [f for f in self.fixes if f.skipped]
+
+    @property
+    def applied_count(self) -> int:
+        return len(self.applied_fixes)
+
+    @property
+    def skipped_count(self) -> int:
+        return len(self.skipped_fixes)
 
     def unified_diff(self, filename: str = "<source>") -> str:
         """Return a unified diff of original -> fixed source."""
@@ -75,10 +93,14 @@ class FixResult:
                     "confidence": f.confidence,
                     "safe": f.safe,
                     "applied": f.applied,
+                    "skipped": f.skipped,
+                    "skip_reason": f.skip_reason,
                 }
                 for f in self.fixes
             ],
             "applied": self.applied,
+            "applied_count": self.applied_count,
+            "skipped_count": self.skipped_count,
             "diff": self.unified_diff(),
         }
 
@@ -114,6 +136,23 @@ class AutoFixer:
         self._suggest_none_checks()
         self._suggest_parameterized_queries()
 
+        # Resolve conflicts between fixes (e.g. two fixes touching the same
+        # line).  Keep the highest-confidence fix and skip the rest so that
+        # destructive or overlapping transformations are never applied.
+        self._resolve_conflicts()
+
+        # Mark non-skipped fixes as applied (only when not a dry run).
+        if not dry_run:
+            for fix in self.fixes:
+                if not fix.skipped:
+                    fix.applied = True
+
+        # Rebuild the set of lines to remove from only the non-skipped fixes.
+        # (Applies to both dry-run previews and real applications.)
+        self._removed_lines = {
+            f.lineno for f in self.fixes if not f.skipped and f.lineno >= 0
+        }
+
         # Always compute what the fixed source would look like (needed for
         # the diff preview), but only mark as applied when not dry_run.
         would_be_source = self._apply_to_source() if self.fixes else self.source
@@ -122,10 +161,35 @@ class AutoFixer:
             fixes=self.fixes,
             original_source=self.source,
             fixed_source=would_be_source,
-            applied=(not dry_run) and bool(self.fixes),
+            applied=(not dry_run)
+            and sum(1 for f in self.fixes if f.applied and not f.skipped) > 0,
         )
 
         return result
+
+    def _resolve_conflicts(self) -> None:
+        """Mark lower-confidence fixes that overlap with a higher-confidence
+        fix on the same line as skipped."""
+        # Group fixes by line.
+        by_line: Dict[int, List[Fix]] = {}
+        for fix in self.fixes:
+            if fix.lineno < 0:
+                continue
+            by_line.setdefault(fix.lineno, []).append(fix)
+
+        for lineno, fixes in by_line.items():
+            if len(fixes) <= 1:
+                continue
+            # Keep the highest-confidence fix; skip the rest.
+            best = max(fixes, key=lambda f: f.confidence)
+            for fix in fixes:
+                if fix is best:
+                    continue
+                fix.skipped = True
+                fix.skip_reason = (
+                    f"conflicts with higher-confidence fix '{best.fix_id}' "
+                    f"at line {best.lineno}"
+                )
 
     # ------------------------------------------------------------------
     # Individual fixes

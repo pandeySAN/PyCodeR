@@ -1,35 +1,13 @@
-# PyLint Pro v2.0
+# PyCodeR 3.0
 
 **PyCodeR** is the project and repository name; **PyLint Pro** is the analyzer's
-display name and CLI command (`pylint-pro`). Both refer to the same tool.
+display name and legacy CLI command (`pylint-pro`). Both refer to the same
+tool. The new command name is **`pycoder`**.
 
-A static code analyzer for Python that goes beyond traditional linters by combining AST parsing, control flow analysis, and dataflow analysis to catch logic errors, security issues, and code quality problems.
-
-## Why PyLint Pro?
-
-Most linters focus on style and simple pattern matching. PyLint Pro performs **deep semantic analysis**:
-
-- **Control Flow Analysis**: Builds CFG to detect unreachable code and infinite loops
-- **Dataflow Analysis**: Tracks variable definitions and uses to find bugs like using variables before assignment
-- **Cross-File Analysis**: Detects unused imports and undefined symbols across your entire project
-- **Security Scanning**: Identifies SQL injection, command injection, and hardcoded secrets
-- **Smart Caching**: Only re-analyzes files that changed, making it fast for large projects
-
-### How it compares
-
-PyLint Pro is a small, stdlib-only static analyzer that focuses on control-flow
-and dataflow bugs (use-before-assignment, possible `None` dereferences,
-unreachable code, infinite loops) plus pattern-based security checks. It is not
-a replacement for mature linters:
-
-- **Pylint** does style, convention, some flow analysis, and limited
-  cross-file checks. PyLint Pro catches a different, complementary set of
-  logic bugs.
-- **Flake8** (PyFlakes + pycodestyle) catches undefined names and unused
-  imports. PyLint Pro adds CFG/dataflow reasoning on top.
-
-PyLint Pro's strengths are its CFG builder, reaching-definitions and liveness
-analyses, and its optional result cache. Its limitations are listed below.
+A production-grade Python static-analysis and code-intelligence platform that
+combines AST parsing, control-flow and data-flow analysis, interprocedural
+taint tracking, type inference, an extensible rule engine, safe auto-fixing,
+incremental caching, and SARIF reporting.
 
 ## Installation
 
@@ -39,42 +17,112 @@ cd PyCodeR
 pip install -e .
 ```
 
+This provides two console commands: `pycoder` (recommended) and `pylint-pro`
+(legacy, backwards compatible).
+
 ## Quick Start
 
 ```bash
-# Analyze single file
-pylint-pro myfile.py
+# Analyze a single file
+pycoder scan myfile.py
 
-# Analyze entire project
-pylint-pro src/
+# Analyze an entire project
+pycoder scan src/
 
-# Generate JSON report
-pylint-pro src/ --format json --output report.json
+# Analyze and fail CI on errors or worse
+pycoder check src/ --fail-on error
 
-# Generate SARIF report (for GitHub Code Scanning)
-pylint-pro src/ --format sarif --output report.sarif
+# JSON report (machine-readable)
+pycoder scan src/ --format json --output report.json
 
-# Only run specific checks
-pylint-pro src/ --enable security,dead_code
-
-# Disable certain checks
-pylint-pro src/ --disable complexity
+# SARIF report (GitHub Code Scanning)
+pycoder scan src/ --format sarif --output report.sarif
 
 # Preview auto-fixes (dry-run)
-pylint-pro src/ --fix --dry-run
+pycoder fix src/ --dry-run
 
-# Apply auto-fixes
-pylint-pro src/ --fix
+# Apply safe auto-fixes
+pycoder fix src/
 
-# Show cache statistics
-pylint-pro --cache-stats
+# List available rules
+pycoder rules
 
-# Clear cache
-pylint-pro --clear-cache
+# Cache statistics / clearing
+pycoder cache stats
+pycoder cache clear
 
-# Disable caching for a single run
-pylint-pro src/ --no-cache
+# Performance benchmarks
+pycoder benchmark
 ```
+
+The legacy `pylint-pro` flag-based interface still works:
+
+```bash
+pylint-pro myfile.py --format json --output report.json
+pylint-pro src/ --enable security,dead_code --disable complexity
+```
+
+## Features
+
+### 1. Logic & correctness analysis
+- Undefined-variable / use-before-definition detection (branch- and path-sensitive)
+- Argument-count mismatch (models defaults, keywords, `*args`/`**kwargs`)
+- Unreachable and dead-code detection (framework-aware: Flask/FastAPI routes,
+  pytest tests/fixtures, Django views)
+- Infinite-loop detection
+
+### 2. Type analysis
+- Branch-sensitive type inference with union types
+- Optional / nullable type handling (`Optional[X]`, `Union[X, Y]`)
+- Possible and definite `None` dereference detection
+- Function argument and return-type inference
+- Missing return-type annotation detection
+
+### 3. Security analysis (interprocedural taint tracking)
+Tracks untrusted data from sources to sinks across function calls and modules,
+with source-to-sink traces in every finding:
+
+- SQL injection (SEC001), command injection (SEC002), path traversal (SEC005)
+- SSRF (SEC006), unsafe deserialization (SEC007), weak cryptography (SEC008)
+- Hardcoded credentials and secrets (SEC003)
+- Dangerous dynamic execution (SEC004: eval/exec/pickle/...)
+- Improper TLS verification (SEC010)
+- Sensitive-data exposure (SEC011)
+- Unsafe subprocess / shell=True (SEC012)
+
+Recognizes common sanitizers (e.g. `str()`, `int()`, parameterised queries) so
+properly sanitised values are not reported.
+
+### 4. Maintainability
+- Unused variable, import, function and parameter detection
+- Cyclomatic complexity, nesting depth, function length
+
+### 5. Rule engine
+- Stable rule IDs (PY001…, TYPE001…, SEC001…, PERF001…)
+- Per-rule severity, tags, enable/disable
+- Per-project configuration via `.pylintpro.toml`
+- Inline suppression comments (`# pycoder: ignore`, `# pycoder: ignore SEC001`)
+- Directory and file exclusions
+
+### 6. Auto-fixing
+- Safe, deterministic transformations (unused imports, unused variables)
+- Dry-run mode with unified-diff previews
+- Multiple-fix conflict detection
+- Syntax validation after modification; rollback on failure
+- Reporting of applied vs. skipped fixes
+
+### 7. Performance & caching
+- Content-hash cache with dependency-aware invalidation (config / rule changes
+  invalidate stale entries)
+- Parallel file analysis (`--jobs`)
+- Incremental re-analysis of changed files
+
+### 8. Reporting & integrations
+- Console, JSON, HTML and SARIF 2.1.0 reports
+- JSON reports include severity, rule, category and confidence distributions
+- SARIF reports include source-to-sink data-flow traces (code flows)
+- Git changed-file analysis, pre-commit and GitHub Actions ready
+- Machine-readable exit codes
 
 ## Features
 
@@ -226,20 +274,42 @@ pylint-pro src/ --enable security,dead_code
 # Disable complexity checking
 pylint-pro src/ --disable complexity
 
-# Available rules (legacy names and rule IDs):
-#   Legacy name   Rule ID     Description
-#   -----------   -------     -----------
-#   unused_vars   PY002       Unused variable
-#   dead_code     PY003       Unreachable code
-#   infinite_loop PY007       Infinite loop
-#   type_check    TYPE001     Possible None dereference
-#   security      SEC001      SQL injection / command injection
-#   complexity    PERF001     Performance issues
-#   undefined_vars PY001      Undefined variable
-#   cross_file    PY004       Unused import
+# Available rules (rule ID → description → category → default severity):
 
-# Rule IDs can also be used directly:
+| Rule ID   | Name                      | Category       | Severity  |
+|-----------|---------------------------|----------------|-----------|
+| PY001     | undefined_variable        | correctness    | error     |
+| PY002     | unused_variable           | maintainability| warning   |
+| PY003     | unreachable_code          | correctness    | warning   |
+| PY004     | unused_import             | maintainability| warning   |
+| PY005     | unused_function           | maintainability| info      |
+| PY006     | arg_count_mismatch        | correctness    | error     |
+| PY007     | infinite_loop             | correctness    | error     |
+| TYPE001   | possible_none_dereference | type           | error     |
+| TYPE002   | type_mismatch             | type           | warning   |
+| TYPE003   | missing_return_type       | type           | info      |
+| SEC001    | sql_injection             | security       | critical  |
+| SEC002    | command_injection         | security       | critical  |
+| SEC003    | hardcoded_credentials     | security       | high      |
+| SEC004    | dangerous_function        | security       | high      |
+| SEC005    | path_traversal            | security       | high      |
+| SEC006    | ssrf                      | security       | high      |
+| SEC007    | unsafe_deserialization    | security       | high      |
+| SEC008    | weak_cryptography         | security       | warning   |
+| SEC009    | insecure_temp_file        | security       | warning   |
+| SEC010    | improper_tls_verification | security       | high      |
+| SEC011    | sensitive_data_exposure   | security       | warning   |
+| SEC012    | unsafe_subprocess         | security       | high      |
+| PERF001   | n_plus_one_query          | performance    | warning   |
+| PERF002   | inefficient_string_concat | performance    | info      |
+| PERF003   | nested_loop               | performance    | info      |
+
+Rule IDs can also be used directly:
+
+```bash
 pylint-pro src/ --enable TYPE001,SEC001,PY001
+pycoder scan src/ --enable SEC005,SEC006
+```
 ```
 
 ### Output Formats

@@ -59,6 +59,24 @@ class Location:
 
 
 @dataclass
+class DataFlowStep:
+    """A single step in a source-to-sink data-flow trace.
+
+    Attributes:
+        kind: What happened at this step (``source``, ``assignment``,
+            ``call_argument``, ``return_value``, ``parameter``, ``sink``).
+        description: Human-readable description of the step.
+        location: Source location where the step occurs.
+        variable: Variable name involved, if any.
+    """
+
+    kind: str
+    description: str
+    location: Optional[Location] = None
+    variable: Optional[str] = None
+
+
+@dataclass
 class Diagnostic:
     """A single analysis finding.
 
@@ -72,6 +90,9 @@ class Diagnostic:
         fix: Optional dict describing an available auto-fix.
         tags: Free-form tags for filtering (e.g. ``{"taint", "sql"}``).
         confidence: Confidence score 0.0-1.0 (higher = more confident).
+        trace: Ordered list of :class:`DataFlowStep` describing how data
+            flowed from a source to this finding (used for security
+            source-to-sink traces). Empty for non-taint findings.
     """
 
     rule_id: str
@@ -83,6 +104,7 @@ class Diagnostic:
     fix: Optional[Dict[str, Any]] = None
     tags: set = field(default_factory=set)
     confidence: float = 1.0
+    trace: List[DataFlowStep] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
         """Serialize to a plain dict (backwards-compatible with legacy output)."""
@@ -103,6 +125,25 @@ class Diagnostic:
             "fix": self.fix,
             "tags": sorted(self.tags),
             "confidence": self.confidence,
+            "trace": [
+                {
+                    "kind": step.kind,
+                    "description": step.description,
+                    "variable": step.variable,
+                    "location": (
+                        {
+                            "path": step.location.path,
+                            "line": step.location.line,
+                            "column": step.location.column,
+                            "end_line": step.location.end_line,
+                            "end_column": step.location.end_column,
+                        }
+                        if step.location
+                        else None
+                    ),
+                }
+                for step in self.trace
+            ],
         }
 
     @classmethod
@@ -116,6 +157,26 @@ class Diagnostic:
                 end_line=data.get("end_lineno"),
                 end_column=data.get("end_column"),
             )
+        trace = []
+        for step in data.get("trace", []):
+            step_loc = None
+            if step.get("location"):
+                sl = step["location"]
+                step_loc = Location(
+                    path=sl.get("path", ""),
+                    line=sl.get("line", -1),
+                    column=sl.get("column", 0),
+                    end_line=sl.get("end_line"),
+                    end_column=sl.get("end_column"),
+                )
+            trace.append(
+                DataFlowStep(
+                    kind=step.get("kind", ""),
+                    description=step.get("description", ""),
+                    variable=step.get("variable"),
+                    location=step_loc,
+                )
+            )
         return cls(
             rule_id=data.get("rule_id", data.get("type", "unknown")),
             message=data.get("message", ""),
@@ -126,6 +187,7 @@ class Diagnostic:
             fix=data.get("fix"),
             tags=set(data.get("tags", [])),
             confidence=data.get("confidence", 1.0),
+            trace=trace,
         )
 
 

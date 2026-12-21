@@ -28,7 +28,12 @@ class Rule:
             ``correctness``, ``maintainability``).
         severity: Default severity level.
         enabled: Whether the rule is enabled by default.
+        tags: Free-form tags for filtering (e.g. ``{"taint", "sql"}``).
         config: Free-form configuration options for the rule.
+        precision: Measured precision (0.0-1.0) from the evaluation corpus,
+            or ``None`` if not yet measured.
+        recall: Measured recall (0.0-1.0) from the evaluation corpus, or
+            ``None`` if not yet measured.
         detector: Callable that performs the detection (set by the engine).
     """
 
@@ -38,7 +43,10 @@ class Rule:
     category: str = "general"
     severity: str = "warning"
     enabled: bool = True
+    tags: Set[str] = field(default_factory=set)
     config: Dict[str, Any] = field(default_factory=dict)
+    precision: Optional[float] = None
+    recall: Optional[float] = None
     detector: Optional[Callable[..., Any]] = None
 
     def to_dict(self) -> Dict[str, Any]:
@@ -49,8 +57,41 @@ class Rule:
             "category": self.category,
             "severity": self.severity,
             "enabled": self.enabled,
+            "tags": sorted(self.tags),
             "config": self.config,
+            "precision": self.precision,
+            "recall": self.recall,
         }
+
+    @property
+    def f1(self) -> Optional[float]:
+        """F1 score computed from measured precision and recall."""
+        if self.precision is None or self.recall is None:
+            return None
+        if self.precision + self.recall == 0:
+            return 0.0
+        return 2 * self.precision * self.recall / (self.precision + self.recall)
+
+    def copy(self) -> "Rule":
+        """Return an independent copy of this rule.
+
+        Registries must own their own :class:`Rule` instances so that
+        enabling/disabling or reconfiguring one registry does not leak into
+        another (e.g. during isolated evaluation runs).
+        """
+        return Rule(
+            rule_id=self.rule_id,
+            name=self.name,
+            description=self.description,
+            category=self.category,
+            severity=self.severity,
+            enabled=self.enabled,
+            tags=set(self.tags),
+            config=dict(self.config),
+            precision=self.precision,
+            recall=self.recall,
+            detector=self.detector,
+        )
 
 
 class RuleRegistry:
@@ -125,6 +166,7 @@ PY001 = Rule(
     category="correctness",
     severity="error",
     enabled=True,
+    tags={"undefined", "dataflow"},
 )
 
 PY002 = Rule(
@@ -134,6 +176,7 @@ PY002 = Rule(
     category="maintainability",
     severity="warning",
     enabled=True,
+    tags={"unused", "maintainability"},
 )
 
 PY003 = Rule(
@@ -143,6 +186,7 @@ PY003 = Rule(
     category="correctness",
     severity="warning",
     enabled=True,
+    tags={"unreachable", "cfg"},
 )
 
 PY004 = Rule(
@@ -152,6 +196,7 @@ PY004 = Rule(
     category="maintainability",
     severity="warning",
     enabled=True,
+    tags={"unused", "import"},
 )
 
 PY005 = Rule(
@@ -161,6 +206,7 @@ PY005 = Rule(
     category="maintainability",
     severity="info",
     enabled=True,
+    tags={"unused", "dead_code"},
 )
 
 PY006 = Rule(
@@ -170,6 +216,7 @@ PY006 = Rule(
     category="correctness",
     severity="error",
     enabled=True,
+    tags={"arguments", "call"},
 )
 
 PY007 = Rule(
@@ -179,6 +226,7 @@ PY007 = Rule(
     category="correctness",
     severity="error",
     enabled=True,
+    tags={"loop", "termination"},
 )
 
 # Type rules
@@ -189,6 +237,7 @@ TYPE001 = Rule(
     category="type",
     severity="error",
     enabled=True,
+    tags={"none", "type", "dereference"},
 )
 
 TYPE002 = Rule(
@@ -198,6 +247,7 @@ TYPE002 = Rule(
     category="type",
     severity="warning",
     enabled=True,
+    tags={"type", "mismatch"},
 )
 
 TYPE003 = Rule(
@@ -207,6 +257,7 @@ TYPE003 = Rule(
     category="type",
     severity="info",
     enabled=True,
+    tags={"annotation", "type"},
 )
 
 # Security rules
@@ -217,6 +268,7 @@ SEC001 = Rule(
     category="security",
     severity="critical",
     enabled=True,
+    tags={"taint", "sql", "injection"},
 )
 
 SEC002 = Rule(
@@ -226,6 +278,7 @@ SEC002 = Rule(
     category="security",
     severity="critical",
     enabled=True,
+    tags={"taint", "command", "injection"},
 )
 
 SEC003 = Rule(
@@ -235,6 +288,7 @@ SEC003 = Rule(
     category="security",
     severity="high",
     enabled=True,
+    tags={"secrets", "credentials", "hardcoded"},
 )
 
 SEC004 = Rule(
@@ -244,51 +298,87 @@ SEC004 = Rule(
     category="security",
     severity="high",
     enabled=True,
+    tags={"code_injection", "dangerous"},
 )
 
 SEC005 = Rule(
     rule_id="SEC005",
     name="path_traversal",
-    description="File path built from untrusted input (path traversal)",
+    description="File path built from untrusted input (path traversal / arbitrary file read/write)",
     category="security",
     severity="high",
     enabled=True,
+    tags={"taint", "path_traversal", "file"},
 )
 
 SEC006 = Rule(
     rule_id="SEC006",
     name="ssrf",
-    description="Network request to a URL built from untrusted input (SSRF)",
+    description="Network request to a URL built from untrusted input (server-side request forgery)",
     category="security",
     severity="high",
     enabled=True,
+    tags={"taint", "ssrf", "network"},
 )
 
 SEC007 = Rule(
     rule_id="SEC007",
     name="unsafe_deserialization",
-    description="Unsafe deserialization (pickle, yaml.load without Loader)",
+    description="Unsafe deserialization (pickle, yaml.load without a safe Loader)",
     category="security",
     severity="high",
     enabled=True,
+    tags={"deserialization", "code_injection"},
 )
 
 SEC008 = Rule(
     rule_id="SEC008",
     name="weak_cryptography",
-    description="Use of weak cryptographic algorithm (md5, sha1, des, ...)",
+    description="Use of weak cryptographic algorithm (md5, sha1, des, rc4, ...)",
     category="security",
     severity="warning",
     enabled=True,
+    tags={"crypto", "weak"},
 )
 
 SEC009 = Rule(
     rule_id="SEC009",
     name="insecure_temp_file",
-    description="Insecure temporary file handling",
+    description="Insecure temporary file handling (predictable path, unsafe permissions)",
     category="security",
     severity="warning",
     enabled=True,
+    tags={"temp_file", "filesystem"},
+)
+
+SEC010 = Rule(
+    rule_id="SEC010",
+    name="improper_tls_verification",
+    description="TLS/SSL certificate verification disabled or improperly configured",
+    category="security",
+    severity="high",
+    enabled=True,
+    tags={"tls", "ssl", "network"},
+)
+
+SEC011 = Rule(
+    rule_id="SEC011",
+    name="sensitive_data_exposure",
+    description="Potential exposure of sensitive data (logging, printing, or returning secrets/PII)",
+    category="security",
+    severity="warning",
+    enabled=True,
+    tags={"sensitive_data", "pii"},
+)
+
+SEC012 = Rule(
+    rule_id="SEC012",
+    name="unsafe_subprocess",
+    description="Unsafe subprocess usage (shell=True with unsanitized input)",
+    category="security",
+    severity="high",
+    enabled=True,
+    tags={"taint", "subprocess", "command"},
 )
 
 # Performance rules
@@ -299,6 +389,7 @@ PERF001 = Rule(
     category="performance",
     severity="warning",
     enabled=True,
+    tags={"performance", "n_plus_one"},
 )
 
 PERF002 = Rule(
@@ -308,6 +399,7 @@ PERF002 = Rule(
     category="performance",
     severity="info",
     enabled=True,
+    tags={"performance", "string"},
 )
 
 PERF003 = Rule(
@@ -317,11 +409,17 @@ PERF003 = Rule(
     category="performance",
     severity="info",
     enabled=True,
+    tags={"performance", "loop"},
 )
 
 
 def build_default_registry() -> RuleRegistry:
-    """Build a registry populated with the default rule set."""
+    """Build a registry populated with the default rule set.
+
+    Each rule is copied so that the returned registry owns independent rule
+    instances; enabling/disabling or reconfiguring them does not affect other
+    registries (or the module-level rule constants).
+    """
     registry = RuleRegistry()
     for rule in (
         PY001, PY002, PY003, PY004, PY005, PY006, PY007,
@@ -329,5 +427,5 @@ def build_default_registry() -> RuleRegistry:
         SEC001, SEC002, SEC003, SEC004, SEC005, SEC006, SEC007, SEC008, SEC009,
         PERF001, PERF002, PERF003,
     ):
-        registry.register(rule)
+        registry.register(rule.copy())
     return registry

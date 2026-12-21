@@ -64,13 +64,18 @@ class AnalysisCache:
     Parameters:
         cache_dir: Directory for cache files.  Defaults to ``.pycoder-cache``
             in the current working directory.
+        context_hash: Hash of the analysis configuration (enabled rules,
+            rule severities, schema version).  Results are only reused when the
+            context matches, so config/rule changes invalidate the cache.
     """
 
-    def __init__(self, cache_dir: str = ".pycoder-cache"):
+    def __init__(self, cache_dir: str = ".pycoder-cache",
+                 context_hash: Optional[str] = None):
         self.cache_dir = Path(cache_dir)
         self.metadata_file = self.cache_dir / "metadata.json"
         self.stats = CacheStats()
         self._schema_version = CACHE_SCHEMA_VERSION
+        self.context_hash = context_hash
         self._ensure_dir()
         self.metadata = self._load_metadata()
 
@@ -126,7 +131,17 @@ class AnalysisCache:
         return h.hexdigest()
 
     def get_cache_path(self, content_hash: str) -> Path:
+        """Cache file path, scoped by context hash so config changes don't
+        reuse stale results computed under a different configuration."""
+        if self.context_hash:
+            return self.cache_dir / f"{content_hash}.{self.context_hash[:12]}.json"
         return self.cache_dir / f"{content_hash}.json"
+
+    def _context_matches(self, entry: Dict[str, Any]) -> bool:
+        """Return True if the cached entry was computed under the same context."""
+        if self.context_hash is None:
+            return True
+        return entry.get('context_hash') == self.context_hash
 
     # ------------------------------------------------------------------
     # Cache operations
@@ -145,8 +160,14 @@ class AnalysisCache:
             self.stats.misses += 1
             return False
 
-        # Secondary check: mtime as a fast invalidation hint.
+        # If the analysis configuration changed since this entry was cached,
+        # treat it as a miss (dependency-aware invalidation).
         entry = self.metadata.get(filepath, {})
+        if not self._context_matches(entry):
+            self.stats.misses += 1
+            return False
+
+        # Secondary check: mtime as a fast invalidation hint.
         stored_mtime = entry.get('mtime', 0)
         try:
             current_mtime = Path(filepath).stat().st_mtime
@@ -155,9 +176,6 @@ class AnalysisCache:
             return False
 
         if stored_mtime and stored_mtime != current_mtime:
-            # mtime changed; the content hash should still match if the file
-            # content didn't actually change, but we treat mtime change as
-            # a miss to be safe.
             self.stats.misses += 1
             return False
 
@@ -195,13 +213,16 @@ class AnalysisCache:
         try:
             with open(cache_file, 'r', encoding='utf-8') as f:
                 data = json.load(f)
-            if isinstance(data, dict) and data.get('schema_version') == self._schema_version:
+            entry = self.metadata.get(filepath, {})
+            if (isinstance(data, dict)
+                    and data.get('schema_version') == self._schema_version
+                    and self._context_matches(entry)):
                 self.stats.hits += 1
                 return data.get('results')
         except (OSError, json.JSONDecodeError, ValueError):
             self.stats.errors += 1
             try:
-                cache_file.unlink(missing_ok=True)  # type: ignore[attr-defined]
+                cache_file.unlink(missing_ok=True)
             except OSError:
                 pass
         self.stats.misses += 1
@@ -220,6 +241,7 @@ class AnalysisCache:
             'schema_version': self._schema_version,
             'filepath': filepath,
             'content_hash': content_hash,
+            'context_hash': self.context_hash,
             'mtime': mtime,
             'cached_at': time.time(),
             'results': data,
@@ -234,6 +256,7 @@ class AnalysisCache:
         self.metadata[filepath] = {
             'mtime': mtime,
             'hash': content_hash,
+            'context_hash': self.context_hash,
             'schema_version': self._schema_version,
         }
         self._save_metadata()
