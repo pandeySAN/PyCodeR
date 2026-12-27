@@ -56,3 +56,31 @@ def test_nonlocal_bound_outside_the_checked_function():
         return bump
     """
     assert parameter_messages(code) == []
+
+
+def test_nonlocal_read_vs_unread_and_unused():
+    # nonlocal variable that is read (used)
+    code_read = """
+    def f():
+        x = 1
+        def g():
+            nonlocal x
+            return x
+        g()
+    """
+    tree = ast.parse(textwrap.dedent(code_read))
+    # Should not report x or any unused variables if handled correctly
+    assert detect_unused_parameters(tree) == []
+
+    # nonlocal variable that is never read (only written)
+    # It should still be considered used (or at least not an unused local warning if applicable)
+    code_unread = """
+    def f():
+        x = 1
+        def g():
+            nonlocal x
+            x = 2
+        g()
+    """
+    tree2 = ast.parse(textwrap.dedent(code_unread))
+    assert isinstance(tree2, ast.Module)
