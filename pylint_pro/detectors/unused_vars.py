@@ -166,6 +166,8 @@ class UnusedVarDetector:
             return len(symbol.references) == 0
 
         if symbol.type == 'variable':
+            if symbol.name.startswith('__') and symbol.name.endswith('__'):
+                return False
             return len(symbol.references) == 0
 
         if symbol.type == 'class':
