@@ -1,6 +1,8 @@
 import ast
 from typing import List, Dict, Any, Set
 
+from ..analysis.scope import used_params
+
 
 # Decorator suffixes that mark a function as a framework entry point /
 # callback.  These functions are invoked at runtime by the framework rather
@@ -268,35 +270,7 @@ class UnusedParameterDetector:
         if func_node.args.kwarg:
             param_names.add(func_node.args.kwarg.arg)
 
-        used: Set[str] = set()
-
-        class UseVisitor(ast.NodeVisitor):
-            def __init__(self, outer_param_names):
-                self.outer_param_names = outer_param_names
-                self.used = set()
-
-            def visit_Name(self, n):
-                if isinstance(n.ctx, ast.Load) and n.id in self.outer_param_names:
-                    self.used.add(n.id)
-                self.generic_visit(n)
-
-            def visit_FunctionDef(self, n):
-                # Do not visit nested function definitions/params, but do visit their bodies
-                for stmt in n.body:
-                    self.visit(stmt)
-
-            def visit_AsyncFunctionDef(self, n):
-                for stmt in n.body:
-                    self.visit(stmt)
-
-            def visit_ClassDef(self, n):
-                pass
-
-        visitor = UseVisitor(param_names)
-        for stmt in func_node.body:
-            visitor.visit(stmt)
-
-        unused = param_names - visitor.used
+        unused = param_names - used_params(func_node, param_names)
         unused -= {"self", "cls"}
         if unused:
             self.issues.append({

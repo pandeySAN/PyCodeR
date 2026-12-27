@@ -26,6 +26,7 @@ from typing import Dict, List, Set, Optional, Tuple, Any
 import ast
 
 from ..analysis.call_graph import CallGraph, build_call_graph
+from ..analysis.scope import used_params
 from ..analysis.type_inference import (
     TypeEnvironment, UnknownType, NoneType, infer_expression_type,
     union,
@@ -565,31 +566,7 @@ class InterproceduralAnalyzer:
             if node.args.kwarg:
                 param_names.add(node.args.kwarg.arg)
 
-            used: Set[str] = set()
-
-            class UseVisitor(ast.NodeVisitor):
-                def __init__(self, param_names):
-                    self.param_names = param_names
-                    self.used = set()
-
-                def visit_Name(self, n):
-                    if isinstance(n.ctx, ast.Load) and n.id in self.param_names:
-                        self.used.add(n.id)
-                    self.generic_visit(n)
-
-                def visit_FunctionDef(self, n):
-                    for stmt in n.body:
-                        self.visit(stmt)
-
-                def visit_AsyncFunctionDef(self, n):
-                    for stmt in n.body:
-                        self.visit(stmt)
-
-            visitor = UseVisitor(param_names)
-            for stmt in node.body:
-                visitor.visit(stmt)
-
-            unused = param_names - visitor.used
+            unused = param_names - used_params(node, param_names)
             # Don't flag `self` or `cls` as unused.
             unused -= {"self", "cls"}
             if unused:
