@@ -280,20 +280,21 @@ class UnusedParameterDetector:
                     self.used.add(n.id)
                 self.generic_visit(n)
 
-            # Do not descend into nested functions: they have their own params.
             def visit_FunctionDef(self, n):
-                pass
+                # Do not visit nested function definitions/params, but do visit their bodies
+                for stmt in n.body:
+                    self.visit(stmt)
 
             def visit_AsyncFunctionDef(self, n):
-                pass
+                for stmt in n.body:
+                    self.visit(stmt)
 
             def visit_ClassDef(self, n):
-                # Methods define their own scope; don't descend for param usage
-                # of the enclosing function.
                 pass
 
         visitor = UseVisitor(param_names)
-        visitor.visit(func_node)
+        for stmt in func_node.body:
+            visitor.visit(stmt)
 
         unused = param_names - visitor.used
         unused -= {"self", "cls"}

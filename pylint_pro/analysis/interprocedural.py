@@ -577,15 +577,17 @@ class InterproceduralAnalyzer:
                         self.used.add(n.id)
                     self.generic_visit(n)
 
-                # Don't descend into nested functions (they have their own params).
                 def visit_FunctionDef(self, n):
-                    pass
+                    for stmt in n.body:
+                        self.visit(stmt)
 
                 def visit_AsyncFunctionDef(self, n):
-                    pass
+                    for stmt in n.body:
+                        self.visit(stmt)
 
             visitor = UseVisitor(param_names)
-            visitor.visit(node)
+            for stmt in node.body:
+                visitor.visit(stmt)
 
             unused = param_names - visitor.used
             # Don't flag `self` or `cls` as unused.
