@@ -54,7 +54,26 @@ def used_params(func_node, param_names: Set[str]) -> Set[str]:
                 return True
         return False
 
-    return {
-        name for name in param_names
-        if func_table.lookup(name).is_referenced() or captured(func_table, name)
-    }
+    res = set()
+    for name in param_names:
+        try:
+            sym = func_table.lookup(name)
+            # If the parameter itself is referenced in its own scope, or captured/used by inner scopes:
+            if (sym.is_parameter() and sym.is_referenced()) or (sym.is_local() and not sym.is_parameter()):
+                res.add(name)
+            elif captured(func_table, name):
+                res.add(name)
+            else:
+                # Check if it's referenced anywhere in the function body not shadowed by a parameter/local definition
+                used = False
+                for child in func_table.get_children():
+                    if name in child.get_identifiers() and not (child.lookup(name).is_parameter() or child.lookup(name).is_local()):
+                        if child.lookup(name).is_referenced():
+                            used = True
+                if used:
+                    res.add(name)
+        except KeyError:
+            # If the symbol is not in the function table, check if any child scope references it without shadowing
+            if captured(func_table, name):
+                res.add(name)
+    return res
